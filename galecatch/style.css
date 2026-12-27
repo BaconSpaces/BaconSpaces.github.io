@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+html,body,#root,main{height:100%;margin:0;overflow:hidden}
+body{background:#05040c;color:#dff9ff;font:600 16px Bahnschrift,"Segoe UI",sans-serif;user-select:none;touch-action:none}
+.stage{position:fixed;inset:0}
+.panel{position:fixed;padding:12px 18px;background:#0a0814b0;border:1px solid #00f0ff66;box-shadow:0 0 18px #00f0ff33;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);text-transform:uppercase;letter-spacing:2px;font-variant-numeric:tabular-nums;pointer-events:none}
+.tl{top:16px;left:16px;display:flex;gap:18px;align-items:center}
+.tr{top:16px;right:16px;text-align:right}
+.bl{bottom:16px;left:16px;width:280px}
+.br{bottom:16px;right:16px;min-width:240px}
+.tl img{height:40px}
+b{display:block;font-size:30px;color:#fff;text-shadow:0 0 12px #00f0ff}
+.bar{height:10px;margin-top:8px;background:#ffffff1c}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,#ff28a0,#00f0ff)}
+.row{display:flex;justify-content:space-between;gap:24px}
+.keys{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);opacity:.65;font-size:13px;white-space:nowrap}
+.card{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,92vw);text-align:center;padding:30px;background:#0a0814d9;border:1px solid #ff28a0;box-shadow:0 0 50px #ff28a055}
+.card img{height:70px}
+h1{margin:8px 0;font-size:54px;letter-spacing:8px;text-transform:uppercase;text-shadow:0 0 18px #ff28a0}
+button{font:700 18px Bahnschrift,"Segoe UI",sans-serif;letter-spacing:3px;text-transform:uppercase;background:#00f0ff;color:#05040c;border:0;padding:14px 34px;cursor:pointer;box-shadow:0 0 22px #00f0ff88}
+button:hover{background:#fff}
+.pad{display:none}
+@media (pointer:coarse){.pad{display:flex;position:fixed;bottom:8px;left:0;right:0;justify-content:center;gap:6px;z-index:2}.pad button{padding:14px 10px}.keys,.bl,.br{display:none}}
+@media (max-width:900px){.keys{display:none}}
+.radar{position:fixed;top:110px;right:16px;width:220px!important;height:220px!important;border:1px solid #00f0ff66;box-shadow:0 0 18px #00f0ff33;pointer-events:none}@media (pointer:coarse){.radar{width:120px!important;height:120px!important}}
+.card button{margin:6px}
+.card.won{top:auto;bottom:16px;transform:translateX(-50%);padding:14px 30px;animation:show .4s 2s both}
+.card.won img{display:none}.card.won h1{font-size:34px}
+@keyframes show{from{opacity:0;visibility:hidden}to{opacity:1;visibility:visible}}
+.tl img{height:56px;border-radius:8px}.card.start img{height:min(300px,36vh);border-radius:14px;box-shadow:0 0 28px #00f0ff66}.card{max-height:96vh;overflow:auto}
+.tl img{height:84px}.radar{top:110px}
+button.ghost{background:transparent;color:#00f0ff;border:1px solid #00f0ff}button.ghost:hover{background:#00f0ff;color:#05040c}h2{letter-spacing:3px;text-transform:uppercase;margin:12px 0}
+.card button.ghost{background:transparent;color:#00f0ff;border:1px solid #00f0ff}.card button.ghost:hover{background:#00f0ff22}h2{letter-spacing:4px;text-transform:uppercase;font-size:20px}
+.row,.row span{transition:color .8s}

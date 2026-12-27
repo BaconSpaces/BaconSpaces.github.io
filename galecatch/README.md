@@ -3,7 +3,7 @@
 By Bacon_Space
 
 ## How To Play
-Extract the zip, then double-click GaleCatch.html. It opens in your web browser.
+Extract the zip, then double-click index.html. It opens in your web browser.
 Nothing needs installing. Press F11 for full screen.
 
 ## Controls
@@ -22,8 +22,9 @@ Fall speed under 100, drift under 70. Let go of the tilt keys and
 the landing assist eases you toward the catch point.
 
 ## Accessibility
-Main menu > Light mode (off by default). Turning it on adds the catcher
-lights, blinking beacons, camera shake and flame flicker. It has not had a formal photosensitivity test.
+Main menu > Light mode (off by default). Turn it on to add the catcher lights,
+blinking beacons, camera shake and flame flicker during play. The catcher lights
+never show on the main menu. It has not had a formal photosensitivity test.
 
 ## Craft
 Booster, Ship, Saturn V, Rocket Booster (one per level, repeating).
