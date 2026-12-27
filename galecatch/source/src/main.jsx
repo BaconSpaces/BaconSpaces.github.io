@@ -13,8 +13,9 @@ import Crash from "./crash.jsx";
 import Effects from "./fx.jsx";
 import Ship from "./ship.jsx";
 import City from "./city.jsx";
+import Port from "./port.jsx";
 import Life from "./life.jsx";
-import { settings, setCalm } from "./settings.js";
+import { settings, setCalm, setMedium } from "./settings.js";
 import { Environment } from "./cinematic.jsx";
 import Smoke from "./smoke.jsx";
 import { Tower, Arm, Headquarters } from "./tower.jsx";
@@ -79,7 +80,7 @@ function useModel(data, above) {
 }
 
 const World = memo(function World({ tick }) {
-  const [kind, setKind] = useState(0), ship = useRef(), flame = useRef(), arms = useRef([]), stars = useRef(), gap = useRef(3), swing = useRef(0.4), marker = useRef(), look = useRef(new THREE.Vector3(0, 32, 0));
+  const [kind, setKind] = useState(0), ship = useRef(), flame = useRef(), arms = useRef([]), stars = useRef(), gap = useRef(3), shown = useRef({ state: -1, time: 0 }), swing = useRef(0.4), marker = useRef(), look = useRef(new THREE.Vector3(0, 32, 0));
   const models = [useModel(glb), null, useModel(saturn, 2.4), useModel(srb, 0.9)];
   const [crash, setCrash] = useState(null);
   const [dots] = useState(() => Float32Array.from({ length: 1050 }, (_, i) => [Math.random() * 80 - 40, Math.random() * 70, Math.random() * 30 - 18][i % 3]));
@@ -116,7 +117,9 @@ const World = memo(function World({ tick }) {
     if (g.state >= 3 && !crash) setCrash(g);
     if (g.state < 3 && crash) setCrash(null);
     setKind(craft(g.level));
-    tick(g);
+    // The HUD only needs about 10 updates a second.
+    const now = performance.now();
+    if (g.state !== shown.current.state || now - shown.current.time > 100) { shown.current = { state: g.state, time: now }; tick(g); }
   });
   return (
     <>
@@ -131,6 +134,7 @@ const World = memo(function World({ tick }) {
       <Smoke read={read} bottom={(g) => models[craft(g.level)]?.userData.bottom ?? -4.4} />
       <Headquarters />
       <City />
+      <Port />
       {[0, 1].map((i) => (
         <group key={i} position={[13.8, 0, 0]} ref={(el) => el && (arms.current[i] = el)}><Arm side={i ? 1 : -1} /></group>
       ))}
@@ -158,8 +162,10 @@ function App() {
   useEffect(() => { startRadar(radar.current, read).catch((e) => console.error("Radar failed", e)); }, []);
   const [best, setBest] = useState(stored);
   const [picking, setPicking] = useState(false);
+  const [medium, setMediumState] = useState(settings.medium);
+  const [maxFall, maxDrift] = medium ? [70, 45] : [100, 70];
   const [calm, setCalmState] = useState(settings.calm);
-  const go = (ship = 0) => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.launch(ship); setPicking(false); setG(read()); };
+  const go = (ship = 0) => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.launch(ship, settings.medium ? 1 : 0); setPicking(false); setG(read()); };
   useEffect(() => {
     if (g.score > best && g.state !== 1) { setBest(g.score); try { localStorage.setItem("gale-best", g.score); } catch {} }
   }, [g.state]);
@@ -186,8 +192,8 @@ function App() {
       <div className="panel bl">Fuel {Math.ceil(g.fuel)}%<div className="bar"><i style={{ width: g.fuel + "%" }} /></div></div>
       <div className="panel br">
         <div className="row"><span>Height</span><span>{Math.max(0, Math.round(440 - g.y))}</span></div>
-        <div className="row" style={tone(g.vy > 100)}><span>Fall / 100</span><span>{Math.round(g.vy)}</span></div>
-        <div className="row" style={tone(Math.hypot(g.vx, g.vz) > 70)}><span>Drift / 70</span><span>{Math.round(Math.hypot(g.vx, g.vz))}</span></div>
+        <div className="row" style={tone(g.vy > maxFall)}><span>Fall / {maxFall}</span><span>{Math.round(g.vy)}</span></div>
+        <div className="row" style={tone(Math.hypot(g.vx, g.vz) > maxDrift)}><span>Drift / {maxDrift}</span><span>{Math.round(Math.hypot(g.vx, g.vz))}</span></div>
         <div className="row"><span>Wind</span><span>{g.wind < 0 ? "←" : "→"} {Math.abs(Math.round(g.wind))}</span></div>
       </div>
       {g.state === 1 && <div className="panel keys">Space thrust · WASD tilt · hold C top view</div>}
@@ -195,7 +201,7 @@ function App() {
           <div className={g.state === 2 ? "card won" : g.state === 0 ? "card start" : "card"}>
             {g.state !== 0 && <img src={logo} alt="Gale Catch" />}
             <h1>{g.state === 0 ? "Gale Catch" : `${fleet[craft(g.level)].name} ${g.state === 2 ? "caught" : "lost"}`}</h1>
-            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: ${fleet[craft(g.level + 1)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit 100. Burn earlier.` : messages[g.state]}</p>
+            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: ${fleet[craft(g.level + 1)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit ${maxFall}. Burn earlier.` : g.state === 4 ? `Too much sideways drift. Limit ${maxDrift}.` : messages[g.state]}</p>
             {g.state === 0 && <p><small>By Bacon_Space. Spacecraft models: NASA 3D Resources. Not affiliated with or endorsed by NASA.</small></p>}
             {picking && g.state !== 2 ? (
               <>
@@ -207,8 +213,9 @@ function App() {
               <>
                 <button onClick={() => go()}>{g.state === 0 ? "Play Now" : g.state === 2 ? "Fly next level" : "Try again"}</button>
                 {g.state !== 2 && <button className="ghost" onClick={() => setPicking(true)}>Choose your ship</button>}
+                <div><button className="ghost" onClick={(e) => { setMedium(!medium); setMediumState(!medium); e.currentTarget.blur(); }}>Difficulty: {medium ? "Medium" : "Easy"}</button></div>
                 <h2>Accessibility</h2>
-                <button className="ghost" role="switch" aria-checked={!calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "Off" : "On"}</button>
+                <button className="ghost" role="switch" aria-checked={calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "On" : "Off"}</button>
               </>
             )}
           </div>

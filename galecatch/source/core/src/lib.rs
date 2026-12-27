@@ -10,7 +10,7 @@ struct Booster { x: f32, y: f32, vx: f32, vy: f32, a: f32, z: f32, vz: f32, p: f
 
 /// state: 0 ready, 1 flying, 2 caught, 3 too fast, 4 drift, 5 tilted, 6 tower, 7 splash, 8 out of range
 #[derive(Resource, Default)]
-struct Game { level: u32, score: u32, points: u32, state: u32 }
+struct Game { level: u32, score: u32, points: u32, state: u32, medium: bool }
 
 #[derive(Resource, Default)]
 struct Input { left: bool, up: bool, right: bool, away: bool, toward: bool, dt: f32 }
@@ -19,7 +19,9 @@ fn fly(mut game: ResMut<Game>, input: Res<Input>, mut q: Query<&mut Booster>) {
     if game.state != 1 { return; }
     let dt = input.dt;
     for mut b in &mut q {
-        let level = (game.level as f32).min(2.0);
+        let level = (game.level as f32).min(2.0) * if game.medium { 1.8 } else { 1.0 };
+        // (assist, max fall, max drift, max tilt)
+        let (assist, fall, drift, tilt) = if game.medium { (0.25, 70.0, 45.0, 0.55) } else { (0.8, 100.0, 70.0, 0.8) };
         b.t += dt;
         b.wind = (b.t * 0.9 + level).sin() * (1.0 + level) + (b.t * 2.3).sin() * level * 0.3;
         b.a = (b.a + (input.right as i8 - input.left as i8) as f32 * 1.5 * dt).clamp(-0.9, 0.9);
@@ -35,7 +37,7 @@ fn fly(mut game: ResMut<Game>, input: Res<Input>, mut q: Query<&mut Booster>) {
         }
         b.vy += 14.0 * dt;
         // Landing assist: with no tilt key held, ease toward the catch point.
-        let ease = 1.0 - (-0.8 * dt).exp();
+        let ease = 1.0 - (-assist * dt).exp();
         if !input.left && !input.right { b.vx += (((205.0 - b.x) * 0.4).clamp(-30.0, 30.0) - b.vx) * ease; }
         if !input.away && !input.toward { b.vz += ((-b.z * 0.4).clamp(-30.0, 30.0) - b.vz) * ease; }
         b.vx += b.wind * dt;
@@ -45,9 +47,9 @@ fn fly(mut game: ResMut<Game>, input: Res<Input>, mut q: Query<&mut Booster>) {
         b.z += b.vz * dt;
         let pin = b.y - HALF + 8.0;
         if before < ARM && pin >= ARM && b.x > 130.0 && b.x < 278.0 && b.z.abs() < 20.0 {
-            game.state = if b.vy > 100.0 { 3 } else if b.vx.hypot(b.vz) > 70.0 { 4 } else if b.a.abs().max(b.p.abs()) > 0.8 { 5 } else { 2 };
+            game.state = if b.vy > fall { 3 } else if b.vx.hypot(b.vz) > drift { 4 } else if b.a.abs().max(b.p.abs()) > tilt { 5 } else { 2 };
             if game.state == 2 {
-                game.points = (500.0 + b.fuel * 5.0 + (100.0 - b.vy) * 8.0).round() as u32 * game.level;
+                game.points = (500.0 + b.fuel * 5.0 + (fall - b.vy) * 8.0).round() as u32 * game.level;
                 game.score += game.points;
                 b.y = ARM + HALF - 8.0;
                 b.x = b.x.clamp(173.0, 237.0);
@@ -83,12 +85,13 @@ fn build() -> (World, Schedule) {
 thread_local!(static APP: RefCell<(World, Schedule)> = RefCell::new(build()));
 
 #[no_mangle]
-pub extern "C" fn launch(ship: u32) {
+pub extern "C" fn launch(ship: u32, medium: u32) {
     APP.with(|app| {
         let world = &mut app.borrow_mut().0;
         let mut g = world.resource_mut::<Game>();
         if g.state != 2 { g.level = 1 + ship.min(3); g.score = 0; } else { g.level += 1; }
         g.state = 1;
+        g.medium = medium != 0;
         let mut q = world.query::<&mut Booster>();
         for mut b in q.iter_mut(world) { *b = fresh(); }
     });

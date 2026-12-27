@@ -1,5 +1,9 @@
 // Grass, streets, trees, slow traffic and people. Nothing here blinks or flashes.
-import { useMemo, useRef, useLayoutEffect } from "react";
+import { useMemo, useRef, useLayoutEffect, useState, useEffect } from "react";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { BLOCKS, STREETS, ROAD } from "./town.js";
+import carGlb from "../assets/car.glb";
+import npcGlb from "../assets/npc.glb";
 import { useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 
@@ -24,56 +28,121 @@ function grassTexture() {
   return t;
 }
 
-/** Many copies of one shape, drawn in a single call. */
-function Many({ spots, color, children }) {
+/** Many copies of one shape, drawn in a single call. Spots are [x, y, z, scaleX, scaleY, scaleZ]. */
+function Many({ spots, color, basic, children }) {
   const ref = useRef();
   useLayoutEffect(() => {
-    const m = new THREE.Matrix4();
-    spots.forEach((p, i) => ref.current.setMatrixAt(i, m.makeTranslation(...p)));
+    const d = new THREE.Object3D();
+    spots.forEach(([x, y, z, sx = 1, sy = 1, sz = 1], i) => {
+      d.position.set(x, y, z);
+      d.scale.set(sx, sy, sz);
+      d.updateMatrix();
+      ref.current.setMatrixAt(i, d.matrix);
+    });
     ref.current.instanceMatrix.needsUpdate = true;
   }, [spots]);
-  return <instancedMesh ref={ref} args={[undefined, undefined, spots.length]} frustumCulled={false}>{children}<meshStandardMaterial color={color} roughness={0.9} /></instancedMesh>;
+  return <instancedMesh ref={ref} args={[undefined, undefined, spots.length]} frustumCulled={false}>{children}{basic ? <meshBasicMaterial color={color} /> : <meshStandardMaterial color={color} roughness={0.95} />}</instancedMesh>;
 }
 
-const ROADS = [[0, -56, 200, 7], [0, 38, 200, 7], [-44, -9, 7, 90], [40, -9, 7, 90]]; // x, z, width, depth
+/** The single merged, vertex-coloured shape inside one of the slimmed models. */
+function useShape(data, scale = 1) {
+  const [shape, set] = useState(null);
+  useEffect(() => {
+    new GLTFLoader().parse(data.slice().buffer, "", ({ scene }) => scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.toNonIndexed();
+      g.scale(scale, scale, scale);
+      g.computeVertexNormals();
+      set(g);
+    }), (e) => console.warn("Model failed to load", e));
+  }, [data, scale]);
+  return shape;
+}
+const paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.55, metalness: 0.2 });
+
+// Legs and arms swing in the vertex shader, so dozens of people cost one draw call.
+const stride = { value: 0 };
+const walking = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6 });
+walking.onBeforeCompile = (shader) => {
+  shader.uniforms.stride = stride;
+  shader.vertexShader = "uniform float stride;\n" + shader.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+    float phase = stride * 6.0 + float(gl_InstanceID) * 1.7;
+    float side = position.x > 0.0 ? 1.0 : -1.0;
+    bool leg = position.y < 0.95 && abs(position.x) < 0.32;
+    bool arm = !leg && abs(position.x) > 0.25 && position.y < 1.5;
+    if (leg || arm) {
+      float pivot = leg ? 0.95 : 1.45;
+      float a = sin(phase) * side * (leg ? 0.55 : -0.4);
+      float dy = transformed.y - pivot, dz = transformed.z;
+      transformed.y = pivot + dy * cos(a) - dz * sin(a);
+      transformed.z = dy * sin(a) + dz * cos(a);
+    }
+    transformed.y += abs(cos(phase)) * 0.06;`);
+};
+
+const span = (s, p) => s.from + ((((p % (s.to - s.from)) + (s.to - s.from)) % (s.to - s.from)));
+
+/** Places item number i at distance p along its street, offset sideways. */
+function place(d, s, p, offset, y, dir) {
+  const v = span(s, p);
+  if (s.along === "x") { d.position.set(v, y, s.at + offset); d.rotation.y = (dir * Math.PI) / 2; }
+  else { d.position.set(s.at + offset, y, v); d.rotation.y = dir > 0 ? 0 : Math.PI; }
+  d.updateMatrix();
+}
 
 export default function Life() {
   const grass = useMemo(grassTexture, []);
-  const cars = useRef();
-  const trees = useMemo(() => Array.from({ length: 90 }, (_, i) => {
-    const side = i % 2 ? 1 : -1;
-    return i < 50 ? [-96 + i * 4, 2, i % 2 ? -49 : 46] : [side * (50 + at(i, 3) * 6), 2, -45 + at(i, 4) * 75];
-  }), []);
-  const people = useRef();
-  const walkers = useMemo(() => Array.from({ length: 36 }, (_, i) => ({ x: -90 + at(i, 5) * 180, z: i % 2 ? -51 : 33, v: (i % 3 ? 1 : -1) * (0.6 + at(i, 6)) })), []);
+  const car = useShape(carGlb, 4.2), npc = useShape(npcGlb);
+  const cars = useRef(), people = useRef();
   const dummy = useMemo(() => new THREE.Object3D(), []);
+  const near = useMemo(() => STREETS.filter((s) => s.at >= -78 && s.at <= 62), []);
+  const plan = useMemo(() => {
+    const walks = BLOCKS.map(([x0, x1, z0, z1]) => [(x0 + x1) / 2, 0.15, (z0 + z1) / 2, x1 - x0, 0.3, z1 - z0]);
+    const dashes = STREETS.flatMap((s) => Array.from({ length: Math.floor((s.to - s.from) / 6) }, (_, i) => {
+      const v = s.from + 3 + i * 6;
+      return s.along === "x" ? [v, 0.14, s.at, 2.4, 0.02, 0.2] : [s.at, 0.14, v, 0.2, 0.02, 2.4];
+    }));
+    const posts = BLOCKS.flatMap(([x0, x1, z0, z1]) => [[x0 + 0.6, 2, z0 + 0.6], [x1 - 0.6, 2, z1 - 0.6]]);
+    const trees = [
+      ...BLOCKS.flatMap(([x0, x1, z0, z1]) => [[x1 - 1.4, 1.5, z0 + 1.4], [x0 + 1.4, 1.5, z1 - 1.4]]),
+      ...Array.from({ length: 30 }, (_, i) => [-105 + i * 7.2, 1.5, 45]),
+    ];
+    return { walks, dashes, posts, trees, lamps: posts.map(([x, , z]) => [x, 4.1, z]) };
+  }, []);
   useFrame(({ clock }) => {
     const t = clock.elapsedTime;
-    cars.current.children.forEach((car, i) => {
-      const dir = i % 2 ? 1 : -1;
-      car.position.set(((((i * 17 + t * 7 * dir) % 190) + 190) % 190) - 95, 0.8, (i < 8 ? -56 : 38) + dir * 1.6);
-    });
-    walkers.forEach((w, i) => {
-      dummy.position.set(((((w.x + w.v * t + 95) % 190) + 190) % 190) - 95, 0.8, w.z);
-      dummy.updateMatrix();
-      people.current.setMatrixAt(i, dummy.matrix);
-    });
-    people.current.instanceMatrix.needsUpdate = true;
+    stride.value = t;
+    if (cars.current) {
+      for (let i = 0; i < 22; i++) {
+        const s = near[i % near.length], dir = i % 2 ? 1 : -1;
+        place(dummy, s, i * 37 + t * 8 * dir, s.along === "x" ? dir * 1.7 : -dir * 1.7, 0.15, dir);
+        cars.current.setMatrixAt(i, dummy.matrix);
+      }
+      cars.current.instanceMatrix.needsUpdate = true;
+    }
+    if (people.current) {
+      for (let i = 0; i < 40; i++) {
+        const s = near[(i * 3) % near.length], dir = i % 3 ? 1 : -1;
+        place(dummy, s, i * 23 + t * 1.6 * dir, (i % 2 ? 1 : -1) * 4.6, 0.3, dir);
+        people.current.setMatrixAt(i, dummy.matrix);
+      }
+      people.current.instanceMatrix.needsUpdate = true;
+    }
   });
   return (
     <group>
       <mesh rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[900, 900]} /><meshStandardMaterial map={grass} roughness={1} envMapIntensity={0.3} /></mesh>
-      {ROADS.map(([x, z, w, d]) => <mesh key={x + ":" + z} position={[x, 0.08, z]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={[w, d]} /><meshStandardMaterial color="#2a2d33" roughness={1} /></mesh>)}
-      <Many spots={trees} color="#2e6b34"><coneGeometry args={[1.6, 4, 8]} /></Many>
-      <instancedMesh ref={people} args={[undefined, undefined, walkers.length]} frustumCulled={false}><capsuleGeometry args={[0.3, 0.8, 3, 8]} /><meshStandardMaterial color="#d9b48f" /></instancedMesh>
-      <group ref={cars}>
-        {Array.from({ length: 16 }, (_, i) => (
-          <group key={i}>
-            <mesh><boxGeometry args={[3, 0.9, 1.5]} /><meshStandardMaterial color={["#b8434e", "#3b6fb5", "#d0a23a", "#c9ced6"][i % 4]} roughness={0.5} /></mesh>
-            <mesh position={[0, 0.7, 0]}><boxGeometry args={[1.6, 0.6, 1.4]} /><meshStandardMaterial color="#202a38" /></mesh>
-          </group>
-        ))}
-      </group>
+      {STREETS.map((s, i) => {
+        const long = s.to - s.from + ROAD, mid = (s.from + s.to) / 2, x = s.along === "x";
+        return <mesh key={i} position={[x ? mid : s.at, x ? 0.08 : 0.1, x ? s.at : mid]} rotation={[-Math.PI / 2, 0, 0]}><planeGeometry args={x ? [long, ROAD] : [ROAD, long]} /><meshStandardMaterial color="#25282e" roughness={1} /></mesh>;
+      })}
+      <Many spots={plan.walks} color="#6b6f76"><boxGeometry /></Many>
+      <Many spots={plan.dashes} color="#b9b39a" basic><boxGeometry /></Many>
+      <Many spots={plan.posts} color="#3a3f48"><cylinderGeometry args={[0.12, 0.16, 4, 5]} /></Many>
+      <Many spots={plan.lamps} color="#c9a46a" basic><sphereGeometry args={[0.32, 6, 4]} /></Many>
+      <Many spots={plan.trees} color="#2e6b34"><coneGeometry args={[1.1, 2.8, 7]} /></Many>
+      {car && <instancedMesh ref={cars} args={[car, paint, 22]} frustumCulled={false} scale={1} />}
+      {npc && <instancedMesh ref={people} args={[npc, walking, 40]} frustumCulled={false} />}
     </group>
   );
 }

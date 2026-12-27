@@ -21,6 +21,10 @@ Bring your craft down between the two arms, slow and upright.
 Fall speed under 100, drift under 70. Let go of the tilt keys and
 the landing assist eases you toward the catch point.
 
+## Difficulty
+Pick Easy (default) or Medium on the main menu. Medium has more wind, much less
+landing assist, and tighter limits: fall 70, drift 45, less tilt.
+
 ## Accessibility
 Main menu > Light mode (on by default, no lights). Turn it off to add the catcher
 lights, blinking beacons, camera shake and flame flicker during play. The catcher
