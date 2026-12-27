@@ -22,9 +22,9 @@ Fall speed under 100, drift under 70. Let go of the tilt keys and
 the landing assist eases you toward the catch point.
 
 ## Accessibility
-Main menu > Light mode (off by default). Turn it on to add the catcher lights,
-blinking beacons, camera shake and flame flicker during play. The catcher lights
-never show on the main menu. It has not had a formal photosensitivity test.
+Main menu > Light mode (on by default, no lights). Turn it off to add the catcher
+lights, blinking beacons, camera shake and flame flicker during play. The catcher
+lights never show on the main menu. It has not had a formal photosensitivity test.
 
 ## Craft
 Booster, Ship, Saturn V, Rocket Booster (one per level, repeating).

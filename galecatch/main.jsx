@@ -208,7 +208,7 @@ function App() {
                 <button onClick={() => go()}>{g.state === 0 ? "Play Now" : g.state === 2 ? "Fly next level" : "Try again"}</button>
                 {g.state !== 2 && <button className="ghost" onClick={() => setPicking(true)}>Choose your ship</button>}
                 <h2>Accessibility</h2>
-                <button className="ghost" role="switch" aria-checked={!calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "Off" : "On"}</button>
+                <button className="ghost" role="switch" aria-checked={calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "On" : "Off"}</button>
               </>
             )}
           </div>
