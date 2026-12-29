@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { BLOCKS, STREETS } from "./town.js";
 import houseGlb from "../assets/house.glb";
-import { useKit, Traffic } from "./pack.jsx";
+import { useKit, Traffic, Props } from "./pack.jsx";
 import tallGlb from "../assets/tall.glb";
 
 /** Loads a model as a list of parts that stand on y = 0, centred on x and z. */
@@ -86,6 +86,8 @@ export default function City() {
       else if (i % 3 === 0) [0.27, 0.73].forEach((t, j) => lowRise.push([...at(t, 0.5), w, 7 + ((i * 5 + j * 3) % 8)]));
       else [[0.27, 0.27], [0.73, 0.27], [0.27, 0.73], [0.73, 0.73]].forEach(([t, u]) => homes.push([...at(t, u), Math.min(w, 6), 4.5]));
     });
+    // A second futuristic skyline behind the city.
+    for (let row = 0; row < 2; row++) for (let x = -154; x <= 154; x += 22) towers.push([x + row * 11, -182 - row * 48, 11, 28 + ((Math.abs(x) * 7 + row * 13) % 30)]);
     return [homes, lowRise, towers];
   }, []);
   return (
@@ -94,6 +96,7 @@ export default function City() {
       {tall?.parts.map((p, i) => <Copies key={i} part={p} size={tall.size} spots={towers} />)}
       {kit?.houses.map((p, i) => <Copies key={i} part={p} size={p.size} spots={[...OUTSKIRTS, ...homes.filter((_, n) => n % 2)].filter((_, n) => n % kit.houses.length === i)} />)}
       <Traffic kit={kit} streets={near} />
+      <Props kit={kit} blocks={BLOCKS} />
       {lowRise.map(([x, z, w, h], i) => <mesh key={i} position={[x, h / 2, z]} scale={[w, h, w]} geometry={box} material={materials[i % 3]} />)}
     </group>
   );

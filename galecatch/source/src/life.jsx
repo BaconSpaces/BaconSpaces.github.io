@@ -113,17 +113,17 @@ export default function Life() {
     const t = clock.elapsedTime;
     stride.value = t;
     if (cars.current) {
-      for (let i = 0; i < 22; i++) {
+      for (let i = 0; i < 36; i++) {
         const s = near[i % near.length], dir = i % 2 ? 1 : -1;
-        place(dummy, s, i * 37 + t * 8 * dir, s.along === "x" ? dir * 1.7 : -dir * 1.7, 0.15, dir);
+        place(dummy, s, i * 29 + t * (6.5 + (i % 5) * 0.9) * dir, s.along === "x" ? dir * 1.7 : -dir * 1.7, 0.15, dir);
         cars.current.setMatrixAt(i, dummy.matrix);
       }
       cars.current.instanceMatrix.needsUpdate = true;
     }
     if (people.current) {
-      for (let i = 0; i < 40; i++) {
+      for (let i = 0; i < 160; i++) {
         const s = near[(i * 3) % near.length], dir = i % 3 ? 1 : -1;
-        place(dummy, s, i * 23 + t * 1.6 * dir, (i % 2 ? 1 : -1) * 4.6, 0.3, dir);
+        place(dummy, s, i * 19 + t * (1.35 + (i % 7) * 0.12) * dir, (i % 2 ? 1 : -1) * (4.2 + (i % 5) * 0.3), 0.3, dir);
         people.current.setMatrixAt(i, dummy.matrix);
       }
       people.current.instanceMatrix.needsUpdate = true;
@@ -139,10 +139,10 @@ export default function Life() {
       <Many spots={plan.walks} color="#6b6f76"><boxGeometry /></Many>
       <Many spots={plan.dashes} color="#b9b39a" basic><boxGeometry /></Many>
       <Many spots={plan.posts} color="#3a3f48"><cylinderGeometry args={[0.12, 0.16, 4, 5]} /></Many>
-      <Many spots={plan.lamps} color="#c9a46a" basic><sphereGeometry args={[0.32, 6, 4]} /></Many>
+      <Many spots={plan.lamps} color="#ffd9a0" basic><sphereGeometry args={[0.38, 6, 4]} /></Many>
       <Many spots={plan.trees} color="#2e6b34"><coneGeometry args={[1.1, 2.8, 7]} /></Many>
-      {car && <instancedMesh ref={cars} args={[car, paint, 22]} frustumCulled={false} scale={1} />}
-      {npc && <instancedMesh ref={people} args={[npc, walking, 40]} frustumCulled={false} />}
+      {car && <instancedMesh ref={cars} args={[car, paint, 36]} frustumCulled={false} scale={1} />}
+      {npc && <instancedMesh ref={people} args={[npc, walking, 160]} frustumCulled={false} />}
     </group>
   );
 }

@@ -5,6 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import wasm from "../core/gale_core.wasm";
+import intro from "../assets/intro.mp3";
 import glb from "../assets/booster.glb";
 import saturn from "../assets/saturn.glb";
 import srb from "../assets/srb.glb";
@@ -14,21 +15,27 @@ import Effects from "./fx.jsx";
 import Ship from "./ship.jsx";
 import City from "./city.jsx";
 import Port from "./port.jsx";
+import Ships from "./ships.jsx";
+import Ground from "./ground.jsx";
+import Colony from "./colony.jsx";
 import Life from "./life.jsx";
-import { settings, setCalm, setMedium } from "./settings.js";
+import { settings, setCalm, setMode, MODES } from "./settings.js";
 import { Environment } from "./cinematic.jsx";
 import Smoke from "./smoke.jsx";
 import { Tower, Arm, Headquarters } from "./tower.jsx";
 import { startRadar } from "./radar.js";
+import { reportOutcome, onAchievement, getAchievements } from "./achievements.js";
+import { getLeaderboard, recordScore, getPilotName, refreshLeaderboard, isGlobalEnabled } from "./leaderboard.js";
 
 let sim;
 // One craft per level, repeating. All are sized to fit between the closed arms.
 const fleet = ["Booster", "Ship", "Saturn V", "Rocket Booster"].map((name) => ({ name }));
-const craft = (level) => (level - 1) % fleet.length;
+let activeShip = 0; // chosen ship; levels always start at 1
+const craft = (level) => activeShip % fleet.length;
 const keys = {};
 const read = () => {
-  const [state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p] = Array.from({ length: 15 }, (_, i) => sim.get(i));
-  return { state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p };
+  const [state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p, arm, tide] = Array.from({ length: 17 }, (_, i) => sim.get(i));
+  return { state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p, arm, tide };
 };
 
 const Box = ({ s, p, c, r }) => (
@@ -112,7 +119,7 @@ const World = memo(function World({ tick }) {
     const near = THREE.MathUtils.clamp((480 - (g.y - 32)) / 250, 0.2, 1);
     gap.current = THREE.MathUtils.damp(gap.current, won ? 1.15 : 3, 2.5, dt);
     swing.current = THREE.MathUtils.damp(swing.current, won ? 0 : 0.4 * near, 3, dt);
-    arms.current.forEach((arm, i) => { const side = i ? 1 : -1; arm.position.z = side * gap.current; arm.rotation.y = side * swing.current; });
+    arms.current.forEach((arm, i) => { const side = i ? 1 : -1; arm.position.z = side * gap.current + g.arm / 10; arm.rotation.y = side * swing.current; });
     ship.current.visible = g.state < 3;
     if (g.state >= 3 && !crash) setCrash(g);
     if (g.state < 3 && crash) setCrash(null);
@@ -123,10 +130,12 @@ const World = memo(function World({ tick }) {
   });
   return (
     <>
-      <fog attach="fog" args={["#2a0c35", 110, 380]} />
+      <fog attach="fog" args={["#1a0828", 180, 620]} />
       <Effects />
-      <hemisphereLight args={["#cfe3ff", "#1a2436", 0.9]} />
-      <directionalLight color="#ffd9a0" intensity={1.6} position={[-30, 50, 40]} />
+      <hemisphereLight args={["#d4e8ff", "#12081c", 1.05]} />
+      <directionalLight color="#ffc98a" intensity={1.75} position={[-28, 55, 38]} />
+      <pointLight position={[0, 18, -40]} intensity={0.55} distance={180} color="#6ab0ff" />
+      <pointLight position={[-50, 12, 20]} intensity={0.35} distance={120} color="#ff9a5c" />
       <Environment />
       <Life />
       <Box s={[26, 1, 14]} p={[12, 0.5, 0]} c="#4a566b" />
@@ -135,6 +144,9 @@ const World = memo(function World({ tick }) {
       <Headquarters />
       <City />
       <Port />
+      <Ships />
+      <Ground />
+      <Colony />
       {[0, 1].map((i) => (
         <group key={i} position={[13.8, 0, 0]} ref={(el) => el && (arms.current[i] = el)}><Arm side={i ? 1 : -1} /></group>
       ))}
@@ -153,6 +165,14 @@ const World = memo(function World({ tick }) {
   );
 });
 
+// The welcome line plays once, on the first click or key press (browsers block sound before that).
+const events = ["pointerdown", "keydown"];
+function welcome() {
+  events.forEach((e) => removeEventListener(e, welcome, true));
+  new Audio(intro).play().catch((e) => console.warn("Voice clip blocked", e));
+}
+events.forEach((e) => addEventListener(e, welcome, true));
+
 const stored = () => { try { return +localStorage.getItem("gale-best") || 0; } catch { return 0; } };
 const messages = { 4: "Too much sideways drift. Limit 70.", 5: "Came in tilted. Straighten up.", 6: "You hit the tower.", 7: "You hit the ground. The arms are higher up.", 8: "The booster left the range." };
 
@@ -162,10 +182,45 @@ function App() {
   useEffect(() => { startRadar(radar.current, read).catch((e) => console.error("Radar failed", e)); }, []);
   const [best, setBest] = useState(stored);
   const [picking, setPicking] = useState(false);
-  const [medium, setMediumState] = useState(settings.medium);
-  const [maxFall, maxDrift] = medium ? [70, 45] : [100, 70];
+  const [mode, setModeState] = useState(settings.mode);
+  const [maxFall, maxDrift] = [[100, 70], [70, 45], [75, 50]][mode];
   const [calm, setCalmState] = useState(settings.calm);
-  const go = (ship = 0) => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.launch(ship, settings.medium ? 1 : 0); setPicking(false); setG(read()); };
+  const [toast, setToast] = useState(null);
+  const [showAch, setShowAch] = useState(false);
+  const [showBoard, setShowBoard] = useState(false);
+  const [board, setBoard] = useState(() => getLeaderboard());
+  const pilotName = getPilotName();
+  const prevState = useRef(g.state);
+
+  useEffect(() => onAchievement((a) => {
+    setToast(a);
+    const t = setTimeout(() => setToast(null), 4200);
+    return () => clearTimeout(t);
+  }), []);
+
+  useEffect(() => {
+    const prev = prevState.current;
+    prevState.current = g.state;
+    if (prev === 1 && g.state !== 1) {
+      reportOutcome(g, settings.mode, settings.calm);
+      if (g.state === 2) {
+        recordScore(getPilotName(), g.score, g.level).then((list) => setBoard(list));
+      }
+    }
+  }, [g.state]);
+
+  const [picked, setPicked] = useState(0); // ship the player chose — always starts level 1 / score 0
+  const toMenu = () => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.menu(); setPicking(false); setG(read()); };
+  // Picking a ship (or Try again) always starts at level 1, score 0. After a catch, continue next level.
+  const go = (ship) => {
+    Object.keys(keys).forEach((k) => (keys[k] = false));
+    const continuing = sim.get(0) === 2;
+    if (typeof ship === "number") { setPicked(ship); activeShip = ship % fleet.length; }
+    // WASM: non-continue sets level = 1 + shipArg; pass 0 so level is always 1 and score 0
+    sim.launch(continuing ? (typeof ship === "number" ? ship : picked) : 0, settings.mode);
+    setPicking(false);
+    setG(read());
+  };
   useEffect(() => {
     if (g.score > best && g.state !== 1) { setBest(g.score); try { localStorage.setItem("gale-best", g.score); } catch {} }
   }, [g.state]);
@@ -173,14 +228,19 @@ function App() {
     const map = { ArrowUp: "away", KeyW: "away", ArrowDown: "toward", KeyS: "toward", Space: "up", KeyC: "top", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
     const set = (v) => (e) => {
       if (map[e.code]) { e.preventDefault(); keys[map[e.code]] = v; }
-      else if (v && e.code === "Enter" && sim.get(0) !== 1) { e.preventDefault(); go(); }
+      else if (v && e.code === "Escape") { if (sim.get(0) !== 0) toMenu(); }
+      else if (v && e.code === "Enter" && sim.get(0) > 1) { e.preventDefault(); go(picked); }
     };
     const down = set(true), up = set(false), clear = () => Object.keys(keys).forEach((k) => (keys[k] = false));
     addEventListener("keydown", down); addEventListener("keyup", up); addEventListener("blur", clear);
     return () => { removeEventListener("keydown", down); removeEventListener("keyup", up); removeEventListener("blur", clear); };
   }, []);
-  const btn = (k, label) => <button onPointerDown={() => (keys[k] = true)} onPointerUp={() => (keys[k] = false)} onPointerLeave={() => (keys[k] = false)} onPointerCancel={() => (keys[k] = false)}>{label}</button>;
+  const btn = (k, label) => <button className={"k-" + k} onContextMenu={(e) => e.preventDefault()} onPointerDown={() => (keys[k] = true)} onPointerUp={() => (keys[k] = false)} onPointerLeave={() => (keys[k] = false)} onPointerCancel={() => (keys[k] = false)}>{label}</button>;
   const tone = (bad) => ({ color: bad ? "#ff7a6b" : "#8ff0b0" });
+
+  const achievements = getAchievements();
+  const unlockedCount = achievements.filter((a) => a.unlocked).length;
+
   return (
     <main>
       <div className="stage">
@@ -194,33 +254,73 @@ function App() {
         <div className="row"><span>Height</span><span>{Math.max(0, Math.round(440 - g.y))}</span></div>
         <div className="row" style={tone(g.vy > maxFall)}><span>Fall / {maxFall}</span><span>{Math.round(g.vy)}</span></div>
         <div className="row" style={tone(Math.hypot(g.vx, g.vz) > maxDrift)}><span>Drift / {maxDrift}</span><span>{Math.round(Math.hypot(g.vx, g.vz))}</span></div>
+        {mode === 2 && <div className="row"><span>Gravity</span><span>{Math.round(14 + g.tide)}</span></div>}
         <div className="row"><span>Wind</span><span>{g.wind < 0 ? "←" : "→"} {Math.abs(Math.round(g.wind))}</span></div>
       </div>
-      {g.state === 1 && <div className="panel keys">Space thrust · WASD tilt · hold C top view</div>}
+      {g.state !== 0 && g.state !== 2 && <div className={g.state === 1 ? "panel keys" : "panel keys end"}>{g.state === 1 ? "Space thrust · WASD tilt · hold C top view · Esc menu" : "Enter continue · Esc menu"}</div>}
         {g.state !== 1 && (
           <div className={g.state === 2 ? "card won" : g.state === 0 ? "card start" : "card"}>
             {g.state !== 0 && <img src={logo} alt="Gale Catch" />}
             <h1>{g.state === 0 ? "Gale Catch" : `${fleet[craft(g.level)].name} ${g.state === 2 ? "caught" : "lost"}`}</h1>
-            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: ${fleet[craft(g.level + 1)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit ${maxFall}. Burn earlier.` : g.state === 4 ? `Too much sideways drift. Limit ${maxDrift}.` : messages[g.state]}</p>
-            {g.state === 0 && <p><small>By Bacon_Space. Spacecraft models: NASA 3D Resources. Not affiliated with or endorsed by NASA.</small></p>}
+            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view, and Esc in game returns to this menu. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: level ${g.level + 1} with ${fleet[craft(g.level)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit ${maxFall}. Burn earlier.` : g.state === 4 ? `Too much sideways drift. Limit ${maxDrift}.` : messages[g.state]}</p>
+            {g.state === 0 && <p><small>By Bacon_Space. Spacecraft models: NASA 3D Resources. City &amp; ships: Kenney (CC0). Not affiliated with or endorsed by NASA.</small></p>}
             {picking && g.state !== 2 ? (
-              <>
+              <div className="pick">
                 <h2>Choose your ship</h2>
                 {fleet.map((f, i) => <button key={f.name} onClick={() => go(i)}>{f.name}</button>)}
                 <div><button className="ghost" onClick={() => setPicking(false)}>Back</button></div>
-              </>
+              </div>
+            ) : showAch ? (
+              <div className="ach-list">
+                <h2>Achievements ({unlockedCount}/{achievements.length})</h2>
+                <ul>
+                  {achievements.map((a) => (
+                    <li key={a.id} className={a.unlocked ? "on" : "off"}>
+                      <span className="ico">{a.icon}</span>
+                      <div><strong>{a.title}</strong><small>{a.desc}</small></div>
+                    </li>
+                  ))}
+                </ul>
+                <button className="ghost" onClick={() => setShowAch(false)}>Back</button>
+              </div>
+            ) : showBoard ? (
+              <div className="board-panel">
+                <h2>Leaderboard</h2>
+                <p><small>{isGlobalEnabled() ? "Global board — everyone can see these scores." : "Local only — add dreamlo codes in config.js (see README)."} Your pilot name is assigned automatically.</small></p>
+                <p className="pilot-id">You are <b>{pilotName}</b></p>
+                <ol className="board-list">
+                  {board.length === 0 && <li className="empty">No scores yet — land a craft!</li>}
+                  {board.map((e, i) => (
+                    <li key={e.name + e.t + i}>
+                      <span className="rank">{i + 1}</span>
+                      <span className="who">{e.name}</span>
+                      <span className="pts">{e.score}</span>
+                    </li>
+                  ))}
+                </ol>
+                <button className="ghost" onClick={() => setShowBoard(false)}>Back</button>
+              </div>
             ) : (
               <>
-                <button onClick={() => go()}>{g.state === 0 ? "Play Now" : g.state === 2 ? "Fly next level" : "Try again"}</button>
+                {g.state !== 0 && <button onClick={() => go(picked)}>{g.state === 2 ? "Fly next level" : "Try again"}</button>}
                 {g.state !== 2 && <button className="ghost" onClick={() => setPicking(true)}>Choose your ship</button>}
-                <div><button className="ghost" onClick={(e) => { setMedium(!medium); setMediumState(!medium); e.currentTarget.blur(); }}>Difficulty: {medium ? "Medium" : "Easy"}</button></div>
+                <div><button className="ghost" onClick={(e) => { const next = (mode + 1) % 3; setMode(next); setModeState(next); e.currentTarget.blur(); }}>Difficulty: {MODES[mode]}</button>{mode === 2 && <p><small>Mythic: living chopsticks weave in depth, gravity tides pull, no landing assist, triple points.</small></p>}</div>
+                <h2>More</h2>
+                <button className="ghost" onClick={() => setShowAch(true)}>Achievements ({unlockedCount}/{achievements.length})</button>
+                <button className="ghost" onClick={() => { setShowBoard(true); setBoard(getLeaderboard()); refreshLeaderboard().then((r) => setBoard(r.list)); }}>Leaderboard</button>
                 <h2>Accessibility</h2>
                 <button className="ghost" role="switch" aria-checked={calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "On" : "Off"}</button>
               </>
             )}
           </div>
         )}
-      <div className="pad">{btn("left", "Left")}{btn("away", "Away")}{btn("up", "Thrust")}{btn("toward", "Toward")}{btn("right", "Right")}</div>
+      {g.state === 1 && <div className="pad">{btn("left", "Left")}{btn("away", "Away")}{btn("up", "Thrust")}{btn("toward", "Toward")}{btn("right", "Right")}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          <span className="ico">{toast.icon}</span>
+          <div><strong>Achievement unlocked</strong><span>{toast.title}</span></div>
+        </div>
+      )}
     </main>
   );
 }
