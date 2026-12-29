@@ -5,6 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import wasm from "../core/gale_core.wasm";
+import intro from "../assets/intro.mp3";
 import glb from "../assets/booster.glb";
 import saturn from "../assets/saturn.glb";
 import srb from "../assets/srb.glb";
@@ -13,8 +14,12 @@ import Crash from "./crash.jsx";
 import Effects from "./fx.jsx";
 import Ship from "./ship.jsx";
 import City from "./city.jsx";
+import Port from "./port.jsx";
+import Ships from "./ships.jsx";
+import Ground from "./ground.jsx";
+import Colony from "./colony.jsx";
 import Life from "./life.jsx";
-import { settings, setCalm } from "./settings.js";
+import { settings, setCalm, setMode, MODES } from "./settings.js";
 import { Environment } from "./cinematic.jsx";
 import Smoke from "./smoke.jsx";
 import { Tower, Arm, Headquarters } from "./tower.jsx";
@@ -26,8 +31,8 @@ const fleet = ["Booster", "Ship", "Saturn V", "Rocket Booster"].map((name) => ({
 const craft = (level) => (level - 1) % fleet.length;
 const keys = {};
 const read = () => {
-  const [state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p] = Array.from({ length: 15 }, (_, i) => sim.get(i));
-  return { state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p };
+  const [state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p, arm, tide] = Array.from({ length: 17 }, (_, i) => sim.get(i));
+  return { state, level, score, points, x, y, vx, vy, a, fuel, wind, thrust, z, vz, p, arm, tide };
 };
 
 const Box = ({ s, p, c, r }) => (
@@ -79,7 +84,7 @@ function useModel(data, above) {
 }
 
 const World = memo(function World({ tick }) {
-  const [kind, setKind] = useState(0), ship = useRef(), flame = useRef(), arms = useRef([]), stars = useRef(), gap = useRef(3), swing = useRef(0.4), marker = useRef(), look = useRef(new THREE.Vector3(0, 32, 0));
+  const [kind, setKind] = useState(0), ship = useRef(), flame = useRef(), arms = useRef([]), stars = useRef(), gap = useRef(3), shown = useRef({ state: -1, time: 0 }), swing = useRef(0.4), marker = useRef(), look = useRef(new THREE.Vector3(0, 32, 0));
   const models = [useModel(glb), null, useModel(saturn, 2.4), useModel(srb, 0.9)];
   const [crash, setCrash] = useState(null);
   const [dots] = useState(() => Float32Array.from({ length: 1050 }, (_, i) => [Math.random() * 80 - 40, Math.random() * 70, Math.random() * 30 - 18][i % 3]));
@@ -111,16 +116,18 @@ const World = memo(function World({ tick }) {
     const near = THREE.MathUtils.clamp((480 - (g.y - 32)) / 250, 0.2, 1);
     gap.current = THREE.MathUtils.damp(gap.current, won ? 1.15 : 3, 2.5, dt);
     swing.current = THREE.MathUtils.damp(swing.current, won ? 0 : 0.4 * near, 3, dt);
-    arms.current.forEach((arm, i) => { const side = i ? 1 : -1; arm.position.z = side * gap.current; arm.rotation.y = side * swing.current; });
+    arms.current.forEach((arm, i) => { const side = i ? 1 : -1; arm.position.z = side * gap.current + g.arm / 10; arm.rotation.y = side * swing.current; });
     ship.current.visible = g.state < 3;
     if (g.state >= 3 && !crash) setCrash(g);
     if (g.state < 3 && crash) setCrash(null);
     setKind(craft(g.level));
-    tick(g);
+    // The HUD only needs about 10 updates a second.
+    const now = performance.now();
+    if (g.state !== shown.current.state || now - shown.current.time > 100) { shown.current = { state: g.state, time: now }; tick(g); }
   });
   return (
     <>
-      <fog attach="fog" args={["#2a0c35", 110, 380]} />
+      <fog attach="fog" args={["#2a0c35", 260, 700]} />
       <Effects />
       <hemisphereLight args={["#cfe3ff", "#1a2436", 0.9]} />
       <directionalLight color="#ffd9a0" intensity={1.6} position={[-30, 50, 40]} />
@@ -131,6 +138,10 @@ const World = memo(function World({ tick }) {
       <Smoke read={read} bottom={(g) => models[craft(g.level)]?.userData.bottom ?? -4.4} />
       <Headquarters />
       <City />
+      <Port />
+      <Ships />
+      <Ground />
+      <Colony />
       {[0, 1].map((i) => (
         <group key={i} position={[13.8, 0, 0]} ref={(el) => el && (arms.current[i] = el)}><Arm side={i ? 1 : -1} /></group>
       ))}
@@ -149,6 +160,14 @@ const World = memo(function World({ tick }) {
   );
 });
 
+// The welcome line plays once, on the first click or key press (browsers block sound before that).
+const events = ["pointerdown", "keydown"];
+function welcome() {
+  events.forEach((e) => removeEventListener(e, welcome, true));
+  new Audio(intro).play().catch((e) => console.warn("Voice clip blocked", e));
+}
+events.forEach((e) => addEventListener(e, welcome, true));
+
 const stored = () => { try { return +localStorage.getItem("gale-best") || 0; } catch { return 0; } };
 const messages = { 4: "Too much sideways drift. Limit 70.", 5: "Came in tilted. Straighten up.", 6: "You hit the tower.", 7: "You hit the ground. The arms are higher up.", 8: "The booster left the range." };
 
@@ -158,8 +177,11 @@ function App() {
   useEffect(() => { startRadar(radar.current, read).catch((e) => console.error("Radar failed", e)); }, []);
   const [best, setBest] = useState(stored);
   const [picking, setPicking] = useState(false);
+  const [mode, setModeState] = useState(settings.mode);
+  const [maxFall, maxDrift] = [[100, 70], [70, 45], [75, 50]][mode];
   const [calm, setCalmState] = useState(settings.calm);
-  const go = (ship = 0) => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.launch(ship); setPicking(false); setG(read()); };
+  const toMenu = () => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.menu(); setPicking(false); setG(read()); };
+  const go = (ship = 0) => { Object.keys(keys).forEach((k) => (keys[k] = false)); sim.launch(ship, settings.mode); setPicking(false); setG(read()); };
   useEffect(() => {
     if (g.score > best && g.state !== 1) { setBest(g.score); try { localStorage.setItem("gale-best", g.score); } catch {} }
   }, [g.state]);
@@ -167,7 +189,8 @@ function App() {
     const map = { ArrowUp: "away", KeyW: "away", ArrowDown: "toward", KeyS: "toward", Space: "up", KeyC: "top", ArrowLeft: "left", KeyA: "left", ArrowRight: "right", KeyD: "right" };
     const set = (v) => (e) => {
       if (map[e.code]) { e.preventDefault(); keys[map[e.code]] = v; }
-      else if (v && e.code === "Enter" && sim.get(0) !== 1) { e.preventDefault(); go(); }
+      else if (v && e.code === "Escape") { if (sim.get(0) !== 0) toMenu(); }
+      else if (v && e.code === "Enter" && sim.get(0) > 1) { e.preventDefault(); go(); }
     };
     const down = set(true), up = set(false), clear = () => Object.keys(keys).forEach((k) => (keys[k] = false));
     addEventListener("keydown", down); addEventListener("keyup", up); addEventListener("blur", clear);
@@ -186,27 +209,29 @@ function App() {
       <div className="panel bl">Fuel {Math.ceil(g.fuel)}%<div className="bar"><i style={{ width: g.fuel + "%" }} /></div></div>
       <div className="panel br">
         <div className="row"><span>Height</span><span>{Math.max(0, Math.round(440 - g.y))}</span></div>
-        <div className="row" style={tone(g.vy > 100)}><span>Fall / 100</span><span>{Math.round(g.vy)}</span></div>
-        <div className="row" style={tone(Math.hypot(g.vx, g.vz) > 70)}><span>Drift / 70</span><span>{Math.round(Math.hypot(g.vx, g.vz))}</span></div>
+        <div className="row" style={tone(g.vy > maxFall)}><span>Fall / {maxFall}</span><span>{Math.round(g.vy)}</span></div>
+        <div className="row" style={tone(Math.hypot(g.vx, g.vz) > maxDrift)}><span>Drift / {maxDrift}</span><span>{Math.round(Math.hypot(g.vx, g.vz))}</span></div>
+        {mode === 2 && <div className="row"><span>Gravity</span><span>{Math.round(14 + g.tide)}</span></div>}
         <div className="row"><span>Wind</span><span>{g.wind < 0 ? "←" : "→"} {Math.abs(Math.round(g.wind))}</span></div>
       </div>
-      {g.state === 1 && <div className="panel keys">Space thrust · WASD tilt · hold C top view</div>}
+      {g.state !== 0 && g.state !== 2 && <div className={g.state === 1 ? "panel keys" : "panel keys end"}>{g.state === 1 ? "Space thrust · WASD tilt · hold C top view · Esc menu" : "Enter continue · Esc menu"}</div>}
         {g.state !== 1 && (
           <div className={g.state === 2 ? "card won" : g.state === 0 ? "card start" : "card"}>
             {g.state !== 0 && <img src={logo} alt="Gale Catch" />}
             <h1>{g.state === 0 ? "Gale Catch" : `${fleet[craft(g.level)].name} ${g.state === 2 ? "caught" : "lost"}`}</h1>
-            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: ${fleet[craft(g.level + 1)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit 100. Burn earlier.` : messages[g.state]}</p>
+            <p>{g.state === 0 ? "Settle your craft’s side pins onto the white arms, between the green lights. Come in slow and upright. Space to thrust, WASD or arrows to tilt in any direction, hold C for a top view, and Esc in game returns to this menu. The ring shows where you are over the arms." : g.state === 2 ? `+${g.points} points. Next up: ${fleet[craft(g.level + 1)].name}.` : g.state === 3 ? `Too fast: fall ${Math.ceil(g.vy)}, limit ${maxFall}. Burn earlier.` : g.state === 4 ? `Too much sideways drift. Limit ${maxDrift}.` : messages[g.state]}</p>
             {g.state === 0 && <p><small>By Bacon_Space. Spacecraft models: NASA 3D Resources. Not affiliated with or endorsed by NASA.</small></p>}
             {picking && g.state !== 2 ? (
-              <>
+              <div className="pick">
                 <h2>Choose your ship</h2>
                 {fleet.map((f, i) => <button key={f.name} onClick={() => go(i)}>{f.name}</button>)}
                 <div><button className="ghost" onClick={() => setPicking(false)}>Back</button></div>
-              </>
+              </div>
             ) : (
               <>
-                <button onClick={() => go()}>{g.state === 0 ? "Play Now" : g.state === 2 ? "Fly next level" : "Try again"}</button>
+                {g.state !== 0 && <button onClick={() => go(craft(g.level))}>{g.state === 2 ? "Fly next level" : "Try again"}</button>}
                 {g.state !== 2 && <button className="ghost" onClick={() => setPicking(true)}>Choose your ship</button>}
+                <div><button className="ghost" onClick={(e) => { const next = (mode + 1) % 3; setMode(next); setModeState(next); e.currentTarget.blur(); }}>Difficulty: {MODES[mode]}</button>{mode === 2 && <p><small>Mythic: living chopsticks weave in depth, gravity tides pull, no landing assist, triple points.</small></p>}</div>
                 <h2>Accessibility</h2>
                 <button className="ghost" role="switch" aria-checked={calm} onClick={(e) => { setCalm(!calm); setCalmState(!calm); e.currentTarget.blur(); }}>Light mode: {calm ? "On" : "Off"}</button>
               </>
