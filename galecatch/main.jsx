@@ -196,7 +196,7 @@ function App() {
     addEventListener("keydown", down); addEventListener("keyup", up); addEventListener("blur", clear);
     return () => { removeEventListener("keydown", down); removeEventListener("keyup", up); removeEventListener("blur", clear); };
   }, []);
-  const btn = (k, label) => <button onPointerDown={() => (keys[k] = true)} onPointerUp={() => (keys[k] = false)} onPointerLeave={() => (keys[k] = false)} onPointerCancel={() => (keys[k] = false)}>{label}</button>;
+  const btn = (k, label) => <button className={"k-" + k} onContextMenu={(e) => e.preventDefault()} onPointerDown={() => (keys[k] = true)} onPointerUp={() => (keys[k] = false)} onPointerLeave={() => (keys[k] = false)} onPointerCancel={() => (keys[k] = false)}>{label}</button>;
   const tone = (bad) => ({ color: bad ? "#ff7a6b" : "#8ff0b0" });
   return (
     <main>
@@ -238,7 +238,7 @@ function App() {
             )}
           </div>
         )}
-      <div className="pad">{btn("left", "Left")}{btn("away", "Away")}{btn("up", "Thrust")}{btn("toward", "Toward")}{btn("right", "Right")}</div>
+      {g.state === 1 && <div className="pad">{btn("left", "Left")}{btn("away", "Away")}{btn("up", "Thrust")}{btn("toward", "Toward")}{btn("right", "Right")}</div>}
     </main>
   );
 }
