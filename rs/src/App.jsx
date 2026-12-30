@@ -11,7 +11,7 @@ export const RAMPS = Array.from({ length: 8 }, (_, i) => ({ x: [-2.2, 2.2, 0, -2
 export const PADS = Array.from({ length: 10 }, (_, i) => ({ x: [2.4, -2.4, 0, 1.5, -1.5][i % 5], z: -95 - i * 170 }));
 const fresh = (state) => ({ state, x: 0, y: 0, vy: 0, z: 0, vx: 0, speed: 0, time: SUMMER, got: [], flash: null, flashT: 0,
   met: [], talk: null, turbos: 1, boost: 0, msg: '', msgT: 0, traffic: makeTraffic(),
-  crates: makeCrates(), close: 0, xp: 0, combo: 0, comboT: 0, done: [], rewinds: 3 });
+  crates: makeCrates(), close: 0, xp: 0, combo: 0, comboT: 0, done: [], rewinds: 3, shake: 0, rewindFx: 0 });
 const say = (g, msg) => { g.msg = msg; g.msgT = 3; };
 const score = (g, base) => { g.combo = g.comboT > 0 ? Math.min(5, g.combo + 1) : 1; g.comboT = 4.5; const pts = base * g.combo; g.xp += pts; return pts; };
 
@@ -21,6 +21,7 @@ function step(g, keys, dt) {
   const steer = has('arrowright', 'd') - has('arrowleft', 'a');
   if (has(' ') && g.turbos && g.boost <= 0) { g.turbos--; g.boost = 3; }
   g.boost -= dt; g.msgT -= dt; g.comboT -= dt; if (g.comboT <= 0) g.combo = 0;
+  g.shake = Math.max(0, g.shake - dt * 2.5); g.rewindFx = Math.max(0, g.rewindFx - dt * 1.8);
   const target = g.boost > 0 ? 55 : has('arrowup', 'w') ? 34 : has('arrowdown', 's') ? 8 : 20;
   g.speed += (target - g.speed) * Math.min(1, dt * 1.5);
   g.vx += (steer * 9 - g.vx) * Math.min(1, dt * 7); // eased steering
@@ -48,11 +49,11 @@ function step(g, keys, dt) {
     if (c.hit || Math.abs(c.z - g.z) > 160) return;
     c.z += 12 * dt;
     if (!c.near && c.z > g.z && Math.abs(c.x - g.x) < 3.2) { c.near = true; g.close++; const pts = score(g, 80); say(g, `Close one! +${pts} XP`); }
-    if (Math.abs(c.z - g.z) < 3 && Math.abs(c.x - g.x) < 1.8 && g.y < 1.2) { c.hit = true; g.time -= 6; g.speed = 4; g.combo = 0; say(g, 'Crunch! -6 seconds'); }
+    if (Math.abs(c.z - g.z) < 3 && Math.abs(c.x - g.x) < 1.8 && g.y < 1.2) { c.hit = true; g.time -= 6; g.speed = 4; g.combo = 0; g.shake = 0.6; say(g, 'Crunch! -6 seconds'); }
   });
   g.crates.forEach((c) => {
     if (c.hit || Math.abs(c.z - g.z) > 1.8 || Math.abs(c.x - g.x) > 1.6) return;
-    c.hit = true;
+    c.hit = true; g.shake = 0.35;
     const roll = Math.random(), [tier, color, item, xp] = LOOT[roll < 0.55 ? 0 : roll < 0.83 ? 1 : roll < 0.96 ? 2 : 3];
     const pts = score(g, xp); say(g, `${tier}: ${item} +${pts} XP`); g.tint = color; chime(tier.length);
   });
@@ -85,7 +86,7 @@ export default function App() {
         if (keys.current.delete('h')) { chime(4); say(g, 'BEEP BEEP!'); g.tint = '#ffd54f'; }
         if (keys.current.delete('r') && g.rewinds > 0 && past.length) {
           const then = past[Math.max(0, past.length - 16)]; // about 4 seconds back
-          Object.assign(g, structuredClone(then), { rewinds: g.rewinds - 1 }); past.length = 0; say(g, '⟲ Rewinding...'); g.tint = '#9ad7ff';
+          Object.assign(g, structuredClone(then), { rewinds: g.rewinds - 1, rewindFx: 0.7 }); past.length = 0; say(g, '⟲ Rewinding...'); g.tint = '#9ad7ff';
         }
         step(g, keys.current, dt);
         if (!past.length || past.at(-1).time - g.time > 0.25) { past.push(structuredClone(g)); if (past.length > 16) past.shift(); }
@@ -95,7 +96,17 @@ export default function App() {
       id = requestAnimationFrame(loop);
     };
     id = requestAnimationFrame(loop);
-    const down = (e) => { if (e.repeat) return; if (e.key.startsWith('Arrow') || (e.key === ' ' && game.current.state === 'drive')) e.preventDefault(); keys.current.add(e.key.toLowerCase()); };
+    const down = (e) => {
+      if (e.repeat) return;
+      if (e.key === 'Escape') {
+        const g = game.current;
+        if (g.state === 'drive') { g.state = 'paused'; keys.current.clear(); }
+        else if (g.state === 'paused') { g.state = 'drive'; keys.current.clear(); }
+        return;
+      }
+      if (e.key.startsWith('Arrow') || (e.key === ' ' && game.current.state === 'drive')) e.preventDefault();
+      keys.current.add(e.key.toLowerCase());
+    };
     const up = (e) => keys.current.delete(e.key.toLowerCase());
     const clear = () => keys.current.clear();
     addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', clear);
@@ -119,7 +130,7 @@ export default function App() {
   const flash = g.state === 'drive' && g.flashT > 0 && MEMORIES[g.flash];
 
   return (
-    <main>
+    <main className={[g.rewindFx > 0 && 'rewinding', g.shake > 0 && 'shaking'].filter(Boolean).join(' ')}>
       <canvas ref={canvas} />
       <div className="vignette" />
       <button className="mute" onClick={(e) => { e.currentTarget.blur(); mute(!muted); setMuted(!muted); }}>{muted ? 'Sound off' : 'Sound on'}</button>
@@ -136,6 +147,12 @@ export default function App() {
         <aside key={g.flash} style={{ '--tint': flash[2] }}><h2>{flash[0]}</h2><p>{flash[1]}</p></aside>
       )}
       {g.state === 'drive' && g.msgT > 0 && <div className="msg" style={{ color: g.tint }}>{g.msg}</div>}
+      {g.state === 'paused' && (
+        <section>
+          <h1>PAUSED</h1>
+          <p>Press Esc to resume the drive</p>
+        </section>
+      )}
       {g.state === 'drive' && (
         <nav>
           <b>QUEST LOG · LVL {1 + Math.floor(g.xp / 500)} · {g.xp} XP</b>
