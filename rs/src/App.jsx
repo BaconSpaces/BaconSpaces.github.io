@@ -95,7 +95,17 @@ export default function App() {
       id = requestAnimationFrame(loop);
     };
     id = requestAnimationFrame(loop);
-    const down = (e) => { if (e.repeat) return; if (e.key.startsWith('Arrow') || (e.key === ' ' && game.current.state === 'drive')) e.preventDefault(); keys.current.add(e.key.toLowerCase()); };
+    const down = (e) => {
+      if (e.repeat) return;
+      if (e.key === 'Escape') {
+        const g = game.current;
+        if (g.state === 'drive') { g.state = 'paused'; keys.current.clear(); }
+        else if (g.state === 'paused') { g.state = 'drive'; keys.current.clear(); }
+        return;
+      }
+      if (e.key.startsWith('Arrow') || (e.key === ' ' && game.current.state === 'drive')) e.preventDefault();
+      keys.current.add(e.key.toLowerCase());
+    };
     const up = (e) => keys.current.delete(e.key.toLowerCase());
     const clear = () => keys.current.clear();
     addEventListener('keydown', down); addEventListener('keyup', up); addEventListener('blur', clear);
@@ -123,6 +133,12 @@ export default function App() {
       <canvas ref={canvas} />
       <div className="vignette" />
       <button className="mute" onClick={(e) => { e.currentTarget.blur(); mute(!muted); setMuted(!muted); }}>{muted ? 'Sound off' : 'Sound on'}</button>
+      {g.state === 'paused' && (
+        <section>
+          <h1>PAUSED</h1>
+          <p>Press Esc to resume the drive</p>
+        </section>
+      )}
       {g.state === 'drive' && (
         <header>
           <span>Memories {g.got.length}/{MEMORIES.length}</span>
