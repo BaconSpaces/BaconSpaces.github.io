@@ -25,7 +25,7 @@ import Smoke from "./smoke.jsx";
 import { Tower, Arm, Headquarters } from "./tower.jsx";
 import { startRadar } from "./radar.js";
 import { reportOutcome, onAchievement, getAchievements } from "./achievements.js";
-import { getLeaderboard, recordScore, getPilotName, refreshLeaderboard, isGlobalEnabled } from "./leaderboard.js";
+import { getLeaderboard, recordScore, getPilotName, resolvePilotName, refreshLeaderboard, isGlobalEnabled } from "./leaderboard.js";
 
 let sim;
 // One craft per level, repeating. All are sized to fit between the closed arms.
@@ -189,7 +189,8 @@ function App() {
   const [showAch, setShowAch] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
   const [board, setBoard] = useState(() => getLeaderboard());
-  const pilotName = getPilotName();
+  const [pilotName, setPilotName] = useState(() => getPilotName());
+  useEffect(() => { resolvePilotName().then(setPilotName); }, []);
   const prevState = useRef(g.state);
 
   useEffect(() => onAchievement((a) => {
@@ -286,7 +287,7 @@ function App() {
             ) : showBoard ? (
               <div className="board-panel">
                 <h2>Leaderboard</h2>
-                <p><small>{isGlobalEnabled() ? "Global board — everyone can see these scores." : "Local only — add dreamlo codes in config.js (see README)."} Your pilot name is assigned automatically.</small></p>
+                <p><small>{window.GALE_LEADERBOARD?.apiBase ? "Global leaderboard — username is linked to your IP across devices." : isGlobalEnabled() ? "Global board — everyone can see these scores." : "Local only — configure the leaderboard service in config.js."} Your pilot name is assigned automatically.</small></p>
                 <p className="pilot-id">You are <b>{pilotName}</b></p>
                 <ol className="board-list">
                   {board.length === 0 && <li className="empty">No scores yet — land a craft!</li>}

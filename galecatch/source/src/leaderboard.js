@@ -7,6 +7,34 @@ const ID_KEY = "gale-pilot-id";
 const MAX = 30;
 const PROXY = "https://proxy.cors.dev/";
 
+function getApiBase() {
+  const c = (typeof window !== "undefined" && window.GALE_LEADERBOARD) || {};
+  return String(c.apiBase || "").trim().replace(/\/$/, "");
+}
+async function apiRequest(path, options = {}) {
+  const base = getApiBase();
+  if (!base) return null;
+  const res = await fetch(base + path, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+  if (!res.ok) throw new Error("Leaderboard API " + res.status);
+  return res.json();
+}
+let resolvedPilotName = null;
+export async function resolvePilotName() {
+  if (!getApiBase()) return getPilotName();
+  try {
+    const data = await apiRequest("/identity");
+    if (data && typeof data.name === "string") {
+      resolvedPilotName = data.name;
+      try { localStorage.setItem(NAME_KEY, data.name); } catch {}
+      return data.name;
+    }
+  } catch (e) { console.warn("IP identity lookup failed", e); }
+  return getPilotName();
+}
+
 const PREFIXES = [
   "Nova", "Orbit", "Comet", "Quasar", "Pulsar", "Nebula", "Astro", "Cosmo",
   "Vega", "Lyra", "Orion", "Atlas", "Rogue", "Flux", "Ion", "Zenith",
@@ -68,6 +96,7 @@ function makeUniqueName() {
 }
 
 export function getPilotName() {
+  if (resolvedPilotName) return resolvedPilotName;
   try {
     const saved = localStorage.getItem(NAME_KEY);
     if (saved && /^[A-Za-z]+-[A-Z0-9]{3,4}$/.test(saved)) return saved;
@@ -156,27 +185,40 @@ function mergeBoards(...lists) {
 }
 
 export async function refreshLeaderboard() {
+  if (getApiBase()) {
+    try {
+      const data = await apiRequest("/leaderboard");
+      const list = normalize(data?.entries || []);
+      saveLocal(list);
+      return { list, global: true, ipLinked: true };
+    } catch (e) { console.warn("IP leaderboard read failed", e); }
+  }
   try {
     const remote = await fetchGlobal();
     if (remote) {
       const merged = mergeBoards(loadLocal(), remote);
       saveLocal(merged);
-      return { list: merged, global: true };
+      return { list: merged, global: true, ipLinked: false };
     }
-  } catch (e) {
-    console.warn("Global leaderboard read failed", e);
-  }
-  return { list: getLeaderboard(), global: false };
+  } catch (e) { console.warn("Global leaderboard read failed", e); }
+  return { list: getLeaderboard(), global: false, ipLinked: false };
 }
 
 export async function recordScore(_name, score, level) {
   if (!score || score < 1) return getLeaderboard();
-  const entry = {
-    name: getPilotName(),
-    score: Math.floor(score),
-    level: level || 1,
-    t: Date.now(),
-  };
+  if (getApiBase()) {
+    try {
+      const data = await apiRequest("/score", {
+        method: "POST",
+        body: JSON.stringify({ score: Math.floor(score), level: Math.floor(level || 1) }),
+      });
+      const list = normalize(data?.entries || []);
+      saveLocal(list);
+      if (data?.name) resolvedPilotName = data.name;
+      return list;
+    } catch (e) { console.warn("IP leaderboard write failed", e); }
+  }
+  const entry = { name: getPilotName(), score: Math.floor(score), level: level || 1, t: Date.now() };
   let list = mergeBoards(loadLocal(), [entry]);
   saveLocal(list);
   if (isGlobalEnabled()) {
@@ -185,9 +227,7 @@ export async function recordScore(_name, score, level) {
       const remote = (await fetchGlobal()) || [];
       list = mergeBoards(remote, list, [entry]);
       saveLocal(list);
-    } catch (e) {
-      console.warn("Global leaderboard write failed", e);
-    }
+    } catch (e) { console.warn("Global leaderboard write failed", e); }
   }
   return list;
 }
