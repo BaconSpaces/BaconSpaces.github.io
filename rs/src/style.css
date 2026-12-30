@@ -3,11 +3,16 @@ body { font-family: 'Special Elite', monospace; color: #fff1dc; }
 main { position: relative; background: linear-gradient(#1f1650, #6b2f6e 25%, #e0676a 42%, #ffb36b 52%, #3d2a4a); }
 canvas { width: 100%; height: 100%; display: block; }
 .vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 180px 50px #120720cc; }
-header { position: absolute; top: 24px; left: 32px; right: 160px; display: flex; flex-wrap: wrap; gap: 32px; text-shadow: 0 0 8px #000; }
-section { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center; background: #1a0d2c66; }
+header { position: absolute; top: 24px; left: 32px; right: 160px; display: flex; flex-wrap: wrap; align-items: center; gap: 14px 28px; text-shadow: 0 0 8px #000; }
+section { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center; background: #1a0d2c55; backdrop-filter: blur(3px); }
 h1 { font: clamp(34px, 7vw, 86px) 'Monoton', cursive; margin: 0; color: #ffd8a0; text-shadow: 0 0 12px #ff6f61, 0 0 40px #ff6f61; }
-button { font: 18px 'Special Elite', monospace; color: #ffd8a0; background: #1a0d2ccc; border: 1px solid #ffd8a0; padding: 12px 28px; cursor: pointer; }
-button:hover, button:focus-visible { box-shadow: 0 0 18px #ffb36b; }
+button { font: 18px 'Special Elite', monospace; color: #ffd8a0; background: #1a0d2ce6; border: 2px solid #ffd8a0; box-shadow: 4px 4px 0 #17101f; padding: 12px 28px; cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
+button:hover, button:focus-visible { transform: translate(-1px, -1px); box-shadow: 5px 5px 0 #17101f, 0 0 18px #ffb36b; }
+meter { width: 110px; height: 12px; vertical-align: middle; margin-left: 6px; border: 2px solid #17101f; border-radius: 999px; background: #1a0d2ccc; overflow: hidden; box-shadow: 2px 2px 0 #17101f; }
+meter::-webkit-meter-bar { background: #1a0d2ccc; border: none; border-radius: 999px; }
+meter::-webkit-meter-optimum-value { background: linear-gradient(90deg, #ff6f61, #ffd8a0); border-radius: 999px; }
+meter::-webkit-meter-suboptimum-value { background: linear-gradient(90deg, #ff5d73, #ffb36b); border-radius: 999px; }
+meter::-webkit-meter-even-less-good-value { background: #ff4757; border-radius: 999px; }
 .mute { position: absolute; top: 16px; right: 16px; z-index: 2; font-size: 13px; padding: 8px 12px; }
 ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; width: min(760px, 100%); }
 li { background: #fff6e5; color: #33223f; padding: 10px; border-bottom: 8px solid; font-size: 13px; }

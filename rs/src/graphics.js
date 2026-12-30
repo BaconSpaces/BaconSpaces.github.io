@@ -1,9 +1,5 @@
 // Sky, distance layers, swaying grass and the post pipeline
 import * as THREE from 'three';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { Pass } from 'three/addons/postprocessing/Pass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 
 export function createSky() {
@@ -73,26 +69,18 @@ export function createGrass(gradientMap) {
   } };
 }
 
-// Ink outlines -> bloom (bright HDR only) -> tone map
-class InkPass extends Pass {
-  constructor(effect, scene, camera) { super(); Object.assign(this, { effect, scene, camera, needsSwap: false }); }
-  render(renderer, _write, read) { renderer.setRenderTarget(read); this.effect.render(this.scene, this.camera); }
-}
+// Comic-ink outlines + ACES tone mapping
 export function createPipeline(renderer, scene, camera) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
-  const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
-  composer.addPass(new InkPass(new OutlineEffect(renderer, { defaultThickness: 0.0035 }), scene, camera));
-  composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.55, 0.5, 0.95));
-  composer.addPass(new OutputPass());
+  renderer.toneMappingExposure = 1.1;
+  const effect = new OutlineEffect(renderer, { defaultThickness: 0.0035, defaultColor: [0.09, 0.06, 0.12] });
   let size = '';
   return {
     render(w, h) {
       if (size !== `${w}x${h}`) {
         size = `${w}x${h}`; renderer.setSize(w, h, false);
-        composer.setPixelRatio(renderer.getPixelRatio()); composer.setSize(w, h);
       }
-      composer.render();
+      effect.render(scene, camera);
     },
   };
 }

@@ -7,22 +7,37 @@ import { createScene, nodeAt, ROAD_END } from './scene.js';
 import { startAudio, setMuted, setEngine, chime } from './audio.js';
 
 const SUMMER = 100; // seconds of daylight
-const fresh = (state) => ({ state, x: 0, z: 0, vx: 0, speed: 0, time: SUMMER, got: [], flash: null, flashT: 0,
-  met: [], talk: null, turbos: 0, boost: 0, msg: '', msgT: 0, traffic: makeTraffic(),
-  crates: makeCrates(), close: 0, xp: 0, done: [], rewinds: 3 });
+export const RAMPS = Array.from({ length: 8 }, (_, i) => ({ x: [-2.2, 2.2, 0, -2.5, 2.5][i % 5], z: -150 - i * 210 }));
+export const PADS = Array.from({ length: 10 }, (_, i) => ({ x: [2.4, -2.4, 0, 1.5, -1.5][i % 5], z: -95 - i * 170 }));
+const fresh = (state) => ({ state, x: 0, y: 0, vy: 0, z: 0, vx: 0, speed: 0, time: SUMMER, got: [], flash: null, flashT: 0,
+  met: [], talk: null, turbos: 1, boost: 0, msg: '', msgT: 0, traffic: makeTraffic(),
+  crates: makeCrates(), close: 0, xp: 0, combo: 0, comboT: 0, done: [], rewinds: 3 });
 const say = (g, msg) => { g.msg = msg; g.msgT = 3; };
+const score = (g, base) => { g.combo = g.comboT > 0 ? Math.min(5, g.combo + 1) : 1; g.comboT = 4.5; const pts = base * g.combo; g.xp += pts; return pts; };
 
 // Advance the trip by dt seconds
 function step(g, keys, dt) {
   const has = (...k) => k.some((key) => keys.has(key));
   const steer = has('arrowright', 'd') - has('arrowleft', 'a');
   if (has(' ') && g.turbos && g.boost <= 0) { g.turbos--; g.boost = 3; }
-  g.boost -= dt; g.msgT -= dt;
+  g.boost -= dt; g.msgT -= dt; g.comboT -= dt; if (g.comboT <= 0) g.combo = 0;
   const target = g.boost > 0 ? 55 : has('arrowup', 'w') ? 34 : has('arrowdown', 's') ? 8 : 20;
   g.speed += (target - g.speed) * Math.min(1, dt * 1.5);
   g.vx += (steer * 9 - g.vx) * Math.min(1, dt * 7); // eased steering
   g.x = Math.max(-4, Math.min(4, g.x + g.vx * dt));
   g.z -= g.speed * dt; g.time -= dt; g.flashT -= dt;
+  if (g.y > 0 || g.vy > 0) { g.y += g.vy * dt; g.vy -= 26 * dt; if (g.y <= 0) { g.y = 0; g.vy = 0; } }
+  RAMPS.forEach((r) => {
+    if (g.y <= 0.1 && Math.abs(g.z - r.z) < 2.2 && Math.abs(g.x - r.x) < 1.8) {
+      g.vy = 11.5; g.boost = Math.max(g.boost, 1.4); const pts = score(g, 150);
+      say(g, `BIG AIR! +${pts} XP`); g.tint = '#ff6f61'; chime(10);
+    }
+  });
+  PADS.forEach((p) => {
+    if (Math.abs(g.z - p.z) < 2.0 && Math.abs(g.x - p.x) < 1.6 && g.boost < 1.0) {
+      g.boost = 1.8; const pts = score(g, 50); say(g, `SPEED PAD! +${pts} XP`); g.tint = '#5ff2ff'; chime(7);
+    }
+  });
   MEMORIES.forEach((_, i) => {
     const n = nodeAt(i);
     if (!g.got.includes(i) && Math.abs(g.z - n.z) < 1.8 && Math.abs(g.x - n.x) < 1.7) {
@@ -32,14 +47,14 @@ function step(g, keys, dt) {
   g.traffic.forEach((c) => {
     if (c.hit || Math.abs(c.z - g.z) > 160) return;
     c.z += 12 * dt;
-    if (!c.near && c.z > g.z && Math.abs(c.x - g.x) < 3.2) { c.near = true; g.close++; say(g, 'Close one!'); }
-    if (Math.abs(c.z - g.z) < 3 && Math.abs(c.x - g.x) < 1.8) { c.hit = true; g.time -= 6; g.speed = 4; say(g, 'Crunch! -6 seconds'); }
+    if (!c.near && c.z > g.z && Math.abs(c.x - g.x) < 3.2) { c.near = true; g.close++; const pts = score(g, 80); say(g, `Close one! +${pts} XP`); }
+    if (Math.abs(c.z - g.z) < 3 && Math.abs(c.x - g.x) < 1.8 && g.y < 1.2) { c.hit = true; g.time -= 6; g.speed = 4; g.combo = 0; say(g, 'Crunch! -6 seconds'); }
   });
   g.crates.forEach((c) => {
     if (c.hit || Math.abs(c.z - g.z) > 1.8 || Math.abs(c.x - g.x) > 1.6) return;
     c.hit = true;
     const roll = Math.random(), [tier, color, item, xp] = LOOT[roll < 0.55 ? 0 : roll < 0.83 ? 1 : roll < 0.96 ? 2 : 3];
-    g.xp += xp; say(g, `${tier}: ${item} +${xp} XP`); g.tint = color; chime(tier.length);
+    const pts = score(g, xp); say(g, `${tier}: ${item} +${pts} XP`); g.tint = color; chime(tier.length);
   });
   QUESTS.forEach((q, i) => {
     if (g.done.includes(i) || q.count(g) < q.goal) return;
@@ -67,6 +82,7 @@ export default function App() {
       const g = game.current;
       if (g.state === 'drive') {
         const past = history.current;
+        if (keys.current.delete('h')) { chime(4); say(g, 'BEEP BEEP!'); g.tint = '#ffd54f'; }
         if (keys.current.delete('r') && g.rewinds > 0 && past.length) {
           const then = past[Math.max(0, past.length - 16)]; // about 4 seconds back
           Object.assign(g, structuredClone(then), { rewinds: g.rewinds - 1 }); past.length = 0; say(g, '⟲ Rewinding...'); g.tint = '#9ad7ff';
@@ -112,6 +128,7 @@ export default function App() {
           <span>Memories {g.got.length}/{MEMORIES.length}</span>
           <label>Summer left {Math.ceil(g.time)}s <meter min="0" max={SUMMER} value={g.time} /></label>
           <span>Turbo {g.turbos} (Space)</span>
+          {g.combo > 1 && <span style={{ color: '#ffd54f' }}>Combo x{g.combo}</span>}
           <label>Road <meter min="0" max={ROAD_END} value={-g.z} /></label>
         </header>
       )}

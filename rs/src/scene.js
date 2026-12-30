@@ -4,6 +4,7 @@ import { MEMORIES } from './memories.js';
 import { createSky, createRidges, createGrass, createPipeline } from './graphics.js';
 import { makeCrates } from './quests.js';
 import { RIDERS, makeTraffic } from './riders.js';
+import { RAMPS, PADS } from './App.jsx';
 
 export const ROAD_END = 1800;
 export const nodeAt = (i) => ({ x: [-3, 2, 0, 3, -2][i % 5], z: -(120 + i * 140) });
@@ -18,7 +19,7 @@ function box(w, h, d, c, x = 0, y = 0, z = 0, glow) {
 }
 // Returns a group holding the fallback, then swaps in public/models/<name>.glb if it exists
 function prop(name, size, fallback, turn = 0, tint) {
-  const holder = new THREE.Group(); holder.add(...fallback);
+  const holder = new THREE.Group(); if (fallback.length) holder.add(...fallback);
   prop.cache[name] ??= loader.loadAsync(`${import.meta.env.BASE_URL}models/${name}.glb`);
   prop.cache[name].then(({ scene }) => {
     const m = scene.clone(), bounds = new THREE.Box3().setFromObject(m);
@@ -39,8 +40,9 @@ export function createScene(canvas) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(65, 1, 0.1, 400);
   scene.fog = new THREE.Fog('#c65f6b', 50, 220);
-  const sun = new THREE.DirectionalLight('#ffb36b', 2); sun.position.set(-8, 8, -4);
-  scene.add(sun, new THREE.HemisphereLight('#ffd1a8', '#2b1d4a', 1.4));
+  const sun = new THREE.DirectionalLight('#ffb36b', 2.2); sun.position.set(-8, 8, -4);
+  const fill = new THREE.DirectionalLight('#b88cff', 0.85); fill.position.set(6, 5, 12);
+  scene.add(sun, fill, new THREE.HemisphereLight('#ffd1a8', '#3c2563', 1.6), new THREE.AmbientLight('#4a2d5e', 0.5));
   const len = ROAD_END + 400, mid = -ROAD_END / 2;
   scene.add(box(400, 0.1, len, '#3d5a45', 0, -0.1, mid), box(10, 0.1, len, '#332b3d', 0, 0, mid));
   for (let z = 0; z > -ROAD_END; z -= 8) scene.add(box(0.2, 0.02, 3, '#ffd58a', 0, 0.07, z, 0.6));
@@ -96,7 +98,7 @@ export function createScene(canvas) {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.normalBias = 0.05;
   Object.assign(sun.shadow.camera, { left: -25, right: 25, top: 30, bottom: -30, far: 80 });
-  scene.add(sun.target);
+  scene.add(sun.target, fill.target);
   const heaven = createSky(), ridges = createRidges(), grass = createGrass(bands);
   scene.add(heaven.dome, ridges, ...grass.patches);
   const pipeline = createPipeline(renderer, scene, camera);
@@ -112,6 +114,13 @@ export function createScene(canvas) {
     cap.position.set(x, h, z); scene.add(cap, box(0.7, h, 0.7, '#f3e1c0', x, h / 2, z));
   }
   const crates = makeCrates().map(() => { const g = new THREE.Group(); g.add(prop('barrels', 1.5, [box(1.3, 1.3, 1.3, '#d9822b', 0, 0.65)], 0, '#d9822b'), box(1.4, 0.25, 1.4, '#5ff2ff', 0, 0.65, 0, 1)); scene.add(g); return g; });
+  RAMPS.forEach((r) => {
+    const ramp = box(2.4, 0.35, 3.6, '#ff6f61', r.x, 0.3, r.z, 0.9);
+    ramp.rotation.x = 0.22; scene.add(ramp);
+  });
+  PADS.forEach((p) => {
+    scene.add(box(2.2, 0.06, 3.2, '#5ff2ff', p.x, 0.05, p.z, 1.4));
+  });
 
   return {
     draw(game, time) {
@@ -126,12 +135,13 @@ export function createScene(canvas) {
       heaven.uniforms.dusk.value = dusk; heaven.uniforms.time.value = time;
       heaven.dome.position.z = ridges.position.z = game.z; grass.update(time, game.z);
       sun.position.set(-14, 16, game.z + 6); sun.target.position.set(0, 0, game.z - 10);
+      fill.position.set(8, 6, game.z + 14); fill.target.position.set(0, 0, game.z - 4);
       flies.material.opacity = dusk; flies.position.set(Math.sin(time) * 0.5, Math.sin(time * 2) * 0.2, game.z + 8);
       riders.forEach((r, i) => { r.visible = !game.met.includes(i); r.position.y = Math.abs(Math.sin(time * 4 + i)) * 0.15; });
       traffic.forEach((t, i) => { const c = game.traffic[i]; t.visible = !c.hit; t.position.set(c.x, 0, c.z); });
       const { clientWidth: w, clientHeight: h } = canvas;
       camera.aspect = w / h; camera.updateProjectionMatrix();
-      car.position.set(game.x, 0, game.z); car.rotation.y = -game.vx * 0.025;
+      car.position.set(game.x, game.y || 0, game.z); car.rotation.y = -game.vx * 0.025; car.rotation.x = (game.vy || 0) * 0.03;
       nodes.forEach((n, i) => { n.visible = !game.got.includes(i); n.rotation.y = time * 1.5; n.position.y = 1.5 + Math.sin(time * 3 + i) * 0.25; });
       if (game.state === 'title') {
         camera.position.set(Math.sin(time / 5) * 7, 3, game.z + Math.cos(time / 5) * 8);
