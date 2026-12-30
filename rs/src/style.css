@@ -1,0 +1,25 @@
+html, body, #root, main { margin: 0; height: 100%; overflow: hidden; }
+body { font-family: 'Special Elite', monospace; color: #fff1dc; }
+main { position: relative; background: linear-gradient(#1f1650, #6b2f6e 25%, #e0676a 42%, #ffb36b 52%, #3d2a4a); }
+canvas { width: 100%; height: 100%; display: block; }
+.vignette { position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 180px 50px #120720cc; }
+header { position: absolute; top: 24px; left: 32px; right: 160px; display: flex; flex-wrap: wrap; gap: 32px; text-shadow: 0 0 8px #000; }
+section { position: absolute; inset: 0; overflow: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 14px; padding: 24px; text-align: center; background: #1a0d2c66; }
+h1 { font: clamp(34px, 7vw, 86px) 'Monoton', cursive; margin: 0; color: #ffd8a0; text-shadow: 0 0 12px #ff6f61, 0 0 40px #ff6f61; }
+button { font: 18px 'Special Elite', monospace; color: #ffd8a0; background: #1a0d2ccc; border: 1px solid #ffd8a0; padding: 12px 28px; cursor: pointer; }
+button:hover, button:focus-visible { box-shadow: 0 0 18px #ffb36b; }
+.mute { position: absolute; top: 16px; right: 16px; z-index: 2; font-size: 13px; padding: 8px 12px; }
+ul { list-style: none; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; width: min(760px, 100%); }
+li { background: #fff6e5; color: #33223f; padding: 10px; border-bottom: 8px solid; font-size: 13px; }
+li b { display: block; }
+.missed { opacity: .35; border-color: #777; }
+aside { position: absolute; bottom: 8%; left: 0; right: 0; text-align: center; padding: 16px; text-shadow: 0 0 14px var(--tint), 0 2px 6px #000; animation: flash 3.5s forwards; }
+aside h2 { margin: 0; font-size: 34px; }
+@keyframes flash { 0% { opacity: 0; box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--tint) 45%, transparent); } 12% { opacity: 1; box-shadow: 0 0 0 100vmax transparent; } 85% { opacity: 1; } 100% { opacity: 0; } }
+.msg { position: absolute; top: 80px; left: 0; right: 0; text-align: center; font-size: 22px; text-shadow: 0 2px 6px #000; }
+/* journal-style quest log and comic-ink HUD */
+nav { position: absolute; left: 24px; bottom: 24px; width: 230px; padding: 14px 18px; background: #f7ecd2ee; color: #2b1d33; border: 3px solid #17101f; box-shadow: 6px 6px 0 #17101f; transform: rotate(-1.2deg); font: 700 20px 'Caveat', cursive; }
+nav p { margin: 8px 0; line-height: 1; }
+nav small { display: block; font-size: 16px; opacity: .75; }
+.done { text-decoration: line-through; opacity: .5; }
+header, .msg { -webkit-text-stroke: 4px #17101f; paint-order: stroke fill; }

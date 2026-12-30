@@ -1,0 +1,25 @@
+{
+ "name": "rearview-summer",
+ "private": true,
+ "version": "1.0.0",
+ "type": "module",
+ "scripts": {
+  "dev": "vite",
+  "build": "vite build",
+  "preview": "vite preview",
+  "deploy": "npm run build && gh-pages -d dist",
+  "models": "node scripts/get-models.mjs",
+  "predev": "npm run models",
+  "prebuild": "npm run models"
+ },
+ "dependencies": {
+  "react": "^18.3.1",
+  "react-dom": "^18.3.1",
+  "three": "^0.160.0"
+ },
+ "devDependencies": {
+  "@vitejs/plugin-react": "^4.3.4",
+  "vite": "^6.2.0",
+  "gh-pages": "^6.3.0"
+ }
+}
