@@ -33,12 +33,9 @@ Sky-rings also refill boost, and orange pads speed you up.
 ## Setup
 
 1. Push these files to your repository and turn on GitHub Pages.
-2. Create a Cloudflare Worker from `worker.js` (kept outside this repository).
-3. In the Worker, add `CLIENT_SECRET` (type Secret) and `GAME_URL` (your game page's full address).
-4. In the Discord Developer Portal, under OAuth2, add `https://your-worker-address/callback` as a redirect.
-5. Set `WORKER_URL` in `js/discordAuth.js`.
+2. In the Discord Developer Portal, under OAuth2, add `https://baconspaces.github.io/tc/` as a redirect.
 
-Never commit the client secret.
+No client secret is needed. Never commit one.
 
 ## Admin menu
 
