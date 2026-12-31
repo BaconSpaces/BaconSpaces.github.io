@@ -23,12 +23,7 @@ Fly to the green beam to collect an energy core, then deliver it to the gold bea
 
 Sky-rings also refill boost, and orange pads speed you up.
 
-## Files
 
-- `index.html`, `css/style.css`: page and HUD
-- `js/main.js`: game
-- `js/discordAuth.js`: Discord login
-- `assets/`: icons
 
 ## Setup
 
