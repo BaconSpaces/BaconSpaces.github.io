@@ -1,0 +1,9 @@
+body{margin:0;overflow:hidden;font:15px system-ui,sans-serif;color:#effcff;background:#08243a}
+canvas{display:block}
+.glass{position:fixed;padding:12px 18px;background:#0a2c4466;border:1px solid #bff4ff44;border-radius:14px;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+b{font-size:34px;font-variant-numeric:tabular-nums}
+#stats{top:16px;left:16px}#speed{right:16px;bottom:16px;min-width:170px}
+#help{left:16px;bottom:16px;max-width:45vw}
+#discord-login{top:16px;right:16px;color:inherit;font:inherit;cursor:pointer}
+.bar{height:6px;background:#ffffff22;border-radius:3px}.bar i{display:block;height:100%;background:#ffb45e;border-radius:3px}
+#admin{top:80px;right:16px;display:grid;gap:8px}
