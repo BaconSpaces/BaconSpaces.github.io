@@ -1,37 +1,19 @@
 # Tidewire Courier
 
-A 3D hovercraft courier and stunt game across a coastal archipelago, built with Three.js.
-
 ![Tidewire Courier](assets/icon-512.png)
 
-## How to play
+## Mission: relight the archipelago
+A storm has darkened all 16 lighthouses. Collect a core, then fly a full loop around the gold island to light it. The fog thickens until you do.
 
-Fly to the green beam to collect an energy core, then deliver it to the gold beam.
+- The core heats while you boost. Skim the sea to cool it, or it overheats and is lost.
+- The tide rises and falls, changing the islands you can launch from.
+- A cooler delivery scores more. Sky-rings and mid-air spins also score.
 
-| Action | Keys |
-| --- | --- |
-| Fly | WASD or arrow keys |
-| Boost | Shift |
-| Jump | Space |
-| Spin in the air | Q / E |
+WASD or arrows fly, Shift boosts, Space jumps, Q/E spin.
 
-| Stunt | Points |
-| --- | --- |
-| Delivery | 500 |
-| Sky-ring | 100 |
-| Each full mid-air spin | 250 |
+## Publish on GitHub Pages
+1. Upload these files to the top level of your `tc` repository.
+2. In the repository's Settings, under Pages, publish the main branch.
+3. In Discord, under OAuth2 Redirects, add `https://baconspaces.github.io/tc/` and save.
 
-Sky-rings also refill boost, and orange pads speed you up.
-
-
-
-## Setup
-
-1. Push these files to your repository and turn on GitHub Pages.
-2. In the Discord Developer Portal, under OAuth2, add `https://baconspaces.github.io/tc/` as a redirect.
-
-No client secret is needed. Never commit one.
-
-## Admin menu
-
-The menu appears only for the Discord user `bacon_space`. The buttons run in the browser, so they are not secure against someone editing the code.
+No client secret or install is needed. Progress is saved in the player's browser, so it does not follow them to another device.

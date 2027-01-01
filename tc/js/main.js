@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { loginWithDiscord, checkAdminLogin } from './discordAuth.js';
+import { loginWithDiscord, checkAdminLogin, saveProgress } from './discordAuth.js';
 
 const $ = id => document.getElementById(id);
 const V = THREE.Vector3, rand = (a, b) => a + Math.random() * (b - a);
@@ -80,7 +80,8 @@ function mesh(geo, material, parent = scene, x = 0, y = 0, z = 0) {
 
 // Ocean: the GPU waves match wave() used by the physics
 const time = { value: 0 };
-const wave = (x, z, t) => Math.sin(x * .06 + t * 1.4) * .7 + Math.sin(z * .09 + t * 1.1) * .5;
+const tide = t => Math.sin(t * .07) * 2.5;
+const wave = (x, z, t) => tide(t) + Math.sin(x * .06 + t * 1.4) * .7 + Math.sin(z * .09 + t * 1.1) * .5;
 const sea = mat(0x06657f, { roughness: .12, metalness: .35, normalMap: ripples, normalScale: new THREE.Vector2(.5, .5) });
 sea.onBeforeCompile = s => {
   s.uniforms.time = time;
@@ -88,17 +89,19 @@ sea.onBeforeCompile = s => {
     .replace('#include <beginnormal_vertex>', 'vec3 objectNormal=normalize(vec3(-.042*cos(position.x*.06+time*1.4),.0+ .045*cos(-position.y*.09+time*1.1),1.));')
     .replace('#include <begin_vertex>', 'vec3 transformed=position;transformed.z+=sin(position.x*.06+time*1.4)*.7+sin(-position.y*.09+time*1.1)*.5;');
 };
-mesh(new THREE.PlaneGeometry(2400, 2400, 400, 400), sea).rotation.x = -Math.PI / 2;
+const ocean = mesh(new THREE.PlaneGeometry(2400, 2400, 400, 400), sea);
+ocean.rotation.x = -Math.PI / 2;
 
 const islands = [];
 const sand = mat(0xe6c38d, { map: grain, metalness: 0, roughness: .85, clearcoat: 0 });
 for (let i = 0; i < 16; i++) {
   const a = i * 2.4, d = 80 + i * 22, r = rand(18, 36), h = rand(4, 10), x = Math.cos(a) * d, z = Math.sin(a) * d;
-  islands.push({ x, z, r, h });
+  const island = { x, z, r, h, lit: false };
+  islands.push(island);
   const pts = Array.from({ length: 33 }, (_, j) => new THREE.Vector2(r * (1 - j / 32), h * (1 - (1 - j / 32) ** 2)));
   mesh(new THREE.LatheGeometry(pts, 96), sand, scene, x, 0, z);
   mesh(new THREE.CylinderGeometry(.6, 1.4, 14, 32), mat(0xf4f7fa, { map: brushed }), scene, x, h + 6, z);
-  mesh(new THREE.SphereGeometry(1.5, 48, 32), glow(0x36f0d0), scene, x, h + 14, z);
+  island.lamp = mesh(new THREE.SphereGeometry(1.5, 48, 32), glow(0x36f0d0, .05), scene, x, h + 14, z);
 }
 const ground = (x, z, t) => islands.reduce((y, s) => Math.max(y, s.h * (1 - ((x - s.x) ** 2 + (z - s.z) ** 2) / s.r ** 2)), wave(x, z, t));
 
@@ -124,10 +127,46 @@ for (const x of [-1.7, 1.7]) {
 const core = mesh(new THREE.IcosahedronGeometry(1.8, 5), glow(0x7dff9a, 3));
 const beam = mesh(new THREE.CylinderGeometry(.5, .5, 120, 32, 1, true), new THREE.MeshBasicMaterial({ color: 0x7dff9a, transparent: true, opacity: .35 }));
 let carrying = false, score = 0;
+let target, heat = 0, loop = 0, lastAngle = null, storm = 0, note = '';
 function placeTarget() {
-  const s = islands[Math.floor(rand(0, islands.length))];
-  core.position.set(s.x + s.r * .5, s.h + 3, s.z);
-  if (core.position.distanceTo(craft.position) < 80) placeTarget();
+  const dark = islands.filter(s => !s.lit);
+  target = dark[Math.floor(rand(0, dark.length))];
+  if (target) core.position.set(target.x + target.r * .5, target.h + 3, target.z);
+  core.visible = beam.visible = !!target;
+}
+function light(i) {
+  islands[i].lit = true;
+  islands[i].lamp.material.emissiveIntensity = 4;
+}
+
+// Loop-to-light: circle the island once while carrying its core
+function mission(dt, t, p, boosting) {
+  if (!target) return 'All 16 lighthouses are lit. The archipelago is safe!';
+  const d = Math.hypot(p.x - target.x, p.z - target.z);
+  if (!carrying) {
+    if (core.position.distanceTo(p) < 6) { carrying = true; heat = loop = 0; lastAngle = null; note = ''; }
+    return `${note}Collect the core, ${Math.round(core.position.distanceTo(p))} m`;
+  }
+  // Living core: boosting heats it, skimming the sea cools it
+  const skimming = p.y - wave(p.x, p.z, t) < 2.4;
+  heat = Math.max(0, heat + (boosting ? 18 : skimming ? -14 : 3) * dt);
+  core.position.copy(p).y += 2.5;
+  if (heat >= 100) { carrying = false; note = 'The core overheated! '; placeTarget(); return note; }
+  if (d < target.r + 30) {
+    const angle = Math.atan2(p.z - target.z, p.x - target.x);
+    if (lastAngle !== null) loop += Math.atan2(Math.sin(angle - lastAngle), Math.cos(angle - lastAngle));
+    lastAngle = angle;
+  } else lastAngle = null;
+  if (Math.abs(loop) >= Math.PI * 2) {
+    light(islands.indexOf(target));
+    storm = Math.max(0, storm - 40);
+    carrying = false;
+    award(500 + Math.round(100 - heat) * 5);
+    placeTarget();
+    saveProgress(score, islands.flatMap((s, i) => s.lit ? [i] : []));
+    return '';
+  }
+  return `Loop the gold island: ${Math.floor(Math.abs(loop) / (Math.PI * 2) * 100)}%, ${Math.round(d)} m. Core heat ${Math.round(heat)}%`;
 }
 
 const lines = new THREE.BufferGeometry();
@@ -192,14 +231,16 @@ renderer.setAnimationLoop(() => {
   }
   for (const pad of pads) if (pad.position.distanceTo(p) < 4.5) vel.addScaledVector(fwd, 90 * dt);
   core.rotation.y += dt;
-  if (core.position.distanceTo(p) < 6) {
-    if (carrying) award(500);
-    carrying = !carrying; placeTarget();
-  }
+  ocean.position.y = tide(t);
+  storm = Math.min(300, storm + dt);
+  scene.fog.density = target ? .0022 + storm * .000015 : .0012;
+  const task = mission(dt, t, p, boosting);
   core.material.color.set(carrying ? 0xffe066 : 0x7dff9a);
   core.material.emissive.copy(core.material.color);
-  beam.material.color.copy(core.material.color);
-  beam.position.set(core.position.x, 60, core.position.z);
+  if (target) {
+    beam.material.color.copy(core.material.color);
+    beam.position.set(carrying ? target.x : core.position.x, 60, carrying ? target.z : core.position.z);
+  }
 
   const speed = vel.length(), k = 1 - Math.exp(-5 * dt);
   camPos.lerp(p.clone().addScaledVector(fwd, -13).add(new V(0, 5, 0)), k);
@@ -218,7 +259,7 @@ renderer.setAnimationLoop(() => {
 
   $('kmh').textContent = Math.round(speed * 3.6);
   $('boost').style.width = boost + '%';
-  $('task').textContent = `${carrying ? 'Deliver to the gold beam' : 'Collect the core at the green beam'}, ${Math.round(core.position.distanceTo(p))} m`;
+  $('task').textContent = task;
   composer.render();
 });
 
@@ -232,7 +273,12 @@ function showAdminMenu() {
 }
 
 $('discord-login').addEventListener('click', loginWithDiscord);
-checkAdminLogin().then(({ loggedIn, username, isAdmin }) => {
-  if (loggedIn) $('discord-login').textContent = username;
+checkAdminLogin().then(({ loggedIn, username, isAdmin, score: saved, lit }) => {
+  if (loggedIn) {
+    $('discord-login').textContent = `${username} (log out)`;
+    lit.forEach(light);
+    award(saved);
+    if (target?.lit) { carrying = false; placeTarget(); }
+  }
   if (isAdmin) showAdminMenu();
 });
